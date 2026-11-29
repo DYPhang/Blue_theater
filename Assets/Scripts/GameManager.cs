@@ -1,16 +1,19 @@
 using UnityEngine;
 
 /// <summary>
-/// 原型总控（阶段 T1）：生成静态海域、岛屿占位与地图边界。
-/// 海面用相机背景色表示，岛屿和边界用纯色矩形占位。
+/// 原型总控：生成静态海域、岛屿与边界（T1），并生成己方舰船（T2）。
+/// 海面用相机背景色表示，岛屿、边界和舰船用纯色矩形占位。
 /// </summary>
 public class GameManager : MonoBehaviour
 {
+    public Ship OwnShip { get; private set; }   // 己方舰船引用（供后续任务）
+
     void Awake()
     {
         SetupCamera();
         SpawnIslands();
         SpawnBoundary();
+        SpawnOwnShip();
     }
 
     void SetupCamera()
@@ -46,6 +49,14 @@ public class GameManager : MonoBehaviour
         CreateBox("Boundary_Bottom", new Vector2(0f, -h / 2f - t / 2f), new Vector2(w + 2f * t, t), GameConfig.BoundaryColor);
         CreateBox("Boundary_Left",   new Vector2(-w / 2f - t / 2f, 0f), new Vector2(t, h + 2f * t), GameConfig.BoundaryColor);
         CreateBox("Boundary_Right",  new Vector2( w / 2f + t / 2f, 0f), new Vector2(t, h + 2f * t), GameConfig.BoundaryColor);
+    }
+
+    void SpawnOwnShip()
+    {
+        GameObject go = CreateBox("OwnShip", GameConfig.OwnShipStartPos, GameConfig.ShipSize, GameConfig.OwnShipColor);
+        Ship ship = go.AddComponent<Ship>();
+        ship.Init(GameConfig.OwnShipStartPos, 0f, true);
+        OwnShip = ship;
     }
 
     /// <summary>创建一个纯色矩形占位对象。</summary>

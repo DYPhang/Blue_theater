@@ -1,0 +1,399 @@
+using UnityEngine;
+using DriveCommand = BlueTheater.SubmarineTraining.NavigationCourse.DriveCommand;
+
+namespace BlueTheater.SubmarineTraining
+{
+    public sealed class NavigationHelm : MonoBehaviour
+    {
+        [SerializeField] private NavigationCourse exercise;
+        [SerializeField] private Camera cabinView;
+        [SerializeField] private Camera outsideView;
+
+        private static readonly Vector3 OutsideOffset = new Vector3(-8f, 12f, -17f);
+        private static readonly Color Accent = new Color(0.50f, 0.99f, 0.84f);
+        private static readonly Color Gold = new Color(1f, 0.78f, 0.48f);
+        private const float HoldToSteerSeconds = 0.25f;
+
+        private Font interfaceFont;
+        private bool chinese;
+        private GUIStyle heading;
+        private GUIStyle label;
+        private GUIStyle centerLabel;
+        private GUIStyle status;
+        private GUIStyle steeringButton;
+        private GUIStyle forwardButton;
+        private GUIStyle stopButton;
+        private Texture2D[] buttonTextures;
+        private int mouseTurn;
+        private int lastHeldTurn;
+        private float heldTurnSeconds;
+
+        internal bool Outside { get; private set; }
+        internal Camera CabinView => cabinView;
+        internal Camera OutsideView => outsideView;
+        internal bool RunInRealTime { get; set; } = true;
+
+        private void Start()
+        {
+            SetView(false);
+            FollowBoat();
+            Debug.Log("[Navigation] Ready at the helm.");
+        }
+
+        private void Update()
+        {
+            if (Input.GetKeyDown(KeyCode.R))
+            {
+                ResetExercise();
+                return;
+            }
+
+            if (Input.GetKeyDown(KeyCode.Tab))
+                ToggleView();
+
+            ReadHelmKeys();
+
+            if (RunInRealTime)
+                ReadSteering(Time.deltaTime);
+        }
+
+        private void ReadHelmKeys()
+        {
+            bool forward = Pressed(KeyCode.W, KeyCode.UpArrow);
+            bool reverse = Pressed(KeyCode.S, KeyCode.DownArrow);
+            if (Input.GetKeyDown(KeyCode.Space) || (forward && reverse))
+                exercise.SetDrive(DriveCommand.Stop);
+            else if (forward)
+                exercise.SetDrive(DriveCommand.Forward);
+            else if (reverse)
+                exercise.SetDrive(DriveCommand.Reverse);
+        }
+
+        private static bool Pressed(KeyCode letter, KeyCode arrow)
+        {
+            return Input.GetKeyDown(letter) || Input.GetKeyDown(arrow);
+        }
+
+        private void ReadSteering(float seconds)
+        {
+            int mousePressed = 0;
+            if (!Outside && Input.GetMouseButtonDown(0))
+            {
+                float scale = InterfaceScale;
+                float width = Screen.width / scale;
+                float height = Screen.height / scale;
+                Vector3 pointer = Input.mousePosition;
+                Vector2 position = new Vector2(pointer.x / scale, (Screen.height - pointer.y) / scale);
+                if (HelmButton(width, height, 0).Contains(position))
+                    mousePressed = -1;
+                else if (HelmButton(width, height, 1).Contains(position))
+                    mousePressed = 1;
+                mouseTurn = mousePressed;
+            }
+
+            if (Outside || !Input.GetMouseButton(0))
+                mouseTurn = 0;
+
+            bool leftHeld = Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow) || mouseTurn == -1;
+            bool rightHeld = Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow) || mouseTurn == 1;
+            bool leftPressed = Pressed(KeyCode.A, KeyCode.LeftArrow) || mousePressed == -1;
+            bool rightPressed = Pressed(KeyCode.D, KeyCode.RightArrow) || mousePressed == 1;
+            int held = TurnDirection(leftHeld, rightHeld);
+            int tapped = TurnDirection(leftHeld || leftPressed, rightHeld || rightPressed);
+            int pressed = (leftPressed || rightPressed) ? tapped : 0;
+            AdvanceSteering(pressed, held, seconds);
+        }
+
+        internal void AdvanceSteering(int pressedTurn, int heldTurn, float seconds)
+        {
+            if (pressedTurn == 0 && heldTurn != lastHeldTurn)
+                pressedTurn = heldTurn;
+            if (pressedTurn != 0)
+                exercise.RequestTurn(pressedTurn);
+
+            if (pressedTurn != 0 || heldTurn != lastHeldTurn)
+            {
+                heldTurnSeconds = 0f;
+                lastHeldTurn = heldTurn;
+            }
+
+            if (heldTurn != 0)
+                heldTurnSeconds += seconds;
+
+            // A tap completes one step. A hold steers at the same rate until release.
+            int continuousTurn = heldTurnSeconds >= HoldToSteerSeconds ? heldTurn : 0;
+            exercise.Advance(seconds, continuousTurn);
+        }
+
+        private static int TurnDirection(bool left, bool right)
+        {
+            return (right ? 1 : 0) - (left ? 1 : 0);
+        }
+
+        internal void ToggleView()
+        {
+            SetView(!Outside);
+            Debug.Log(Outside ? "[Navigation] Outside view." : "[Navigation] Cabin view.");
+        }
+
+        internal void ResetExercise()
+        {
+            exercise.ResetCourse();
+            ClearSteeringInput();
+            SetView(false);
+            FollowBoat();
+            Debug.Log("[Navigation] Reset.");
+        }
+
+        private void SetView(bool outside)
+        {
+            Outside = outside;
+            cabinView.gameObject.SetActive(!outside);
+            outsideView.gameObject.SetActive(outside);
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused)
+                ClearSteeringInput();
+        }
+
+        private void ClearSteeringInput()
+        {
+            mouseTurn = 0;
+            lastHeldTurn = 0;
+            heldTurnSeconds = 0f;
+        }
+
+        private void LateUpdate()
+        {
+            FollowBoat();
+        }
+
+        private void FollowBoat()
+        {
+            Vector3 position = exercise.Boat.transform.position;
+            outsideView.transform.position = position + OutsideOffset;
+            outsideView.transform.LookAt(position + Vector3.forward * 4f);
+        }
+
+        private void OnGUI()
+        {
+            if (heading == null)
+                SetUpStyles();
+
+            float scale = InterfaceScale;
+            float width = Screen.width / scale;
+            float height = Screen.height / scale;
+            Matrix4x4 previous = GUI.matrix;
+            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
+
+            DrawStatus();
+            if (!Outside)
+            {
+                DrawNavigationInstrument(width, height);
+                DrawControls(width, height);
+            }
+
+            const float footerWidth = 720f;
+            float footerLeft = (width - footerWidth) / 2f;
+            float footerTop = height - 73f;
+            DrawPanel(new Rect(footerLeft, footerTop, footerWidth, 56f));
+            GUI.Label(new Rect(footerLeft, footerTop + 1f, footerWidth, 28f),
+                Text("W / ↑ 前进     S / ↓ 倒车     A / ← 左转     D / → 右转     空格 停止",
+                    "W / ↑ Forward     S / ↓ Reverse     A / ← Left     D / → Right     Space Stop"), centerLabel);
+            string hint = Outside ? Text("Tab  返回舱内", "Tab  Return to helm") : Text("Tab  舱外查看", "Tab  Outside view");
+            GUI.Label(new Rect(footerLeft, footerTop + 27f, footerWidth, 28f),
+                hint + Text("      R  从头再来      按住可持续转向", "      R  Restart      Hold to steer"), centerLabel);
+
+            GUI.matrix = previous;
+        }
+
+        private void DrawStatus()
+        {
+            DrawPanel(new Rect(24f, 22f, 310f, 142f));
+            GUI.Label(new Rect(42f, 29f, 278f, 38f),
+                Outside ? Text("舱外观察", "Outside view") : Text("舱内驾驶台", "Cabin helm"), heading);
+            string state = exercise.Arrived
+                ? Text("已到达 · 已停车", "Arrived · Stopped")
+                : exercise.Command switch
+                {
+                    DriveCommand.Forward => Text("正在航行", "Under way"),
+                    DriveCommand.Reverse => Text("正在倒车", "Reversing"),
+                    _ => Text("已停止", "Stopped")
+                };
+            status.normal.textColor = exercise.Arrived || exercise.Moving ? Accent : Gold;
+            GUI.Label(new Rect(42f, 76f, 278f, 28f), state, status);
+            string reading = Text($"航速 {exercise.Speed:0.0} 米/秒", $"Speed {exercise.Speed:0.0} m/s");
+            if (Outside)
+                reading += Text($"  ·  距圈 {exercise.DistanceToRing:0.0} 米", $"  ·  Ring {exercise.DistanceToRing:0.0} m");
+            GUI.Label(new Rect(42f, 115f, 278f, 26f), reading, label);
+        }
+
+        private void DrawNavigationInstrument(float width, float height)
+        {
+            const float panelWidth = 478f;
+            float left = (width - panelWidth) / 2f;
+            float top = height * 0.40f;
+            float center = width / 2f;
+            DrawPanel(new Rect(left, top, panelWidth, 148f));
+
+            string headingReadout = $"{Degrees(exercise.Heading)}°";
+            if (exercise.Turning)
+                headingReadout += $" → {Degrees(exercise.RequestedHeading)}°";
+            string headings = Text($"艇头 {headingReadout}      目标 {Degrees(exercise.TargetHeading)}°",
+                $"Heading {headingReadout}      Target {Degrees(exercise.TargetHeading)}°");
+            GUI.Label(new Rect(left, top + 7f, panelWidth, 32f), headings, centerLabel);
+
+            float offset = exercise.TargetOffset;
+            const float halfTape = 188f;
+            float pointer = center + Mathf.Clamp(offset / 90f, -1f, 1f) * halfTape;
+            DrawColor(new Rect(center - halfTape, top + 55f, 2f * halfTape, 2f), new Color(0.25f, 0.43f, 0.48f));
+            for (int tick = -2; tick <= 2; tick++)
+                DrawColor(new Rect(center + tick * halfTape / 2f - 1f, top + 51f, 2f, 10f), new Color(0.35f, 0.59f, 0.61f));
+            DrawColor(new Rect(center - 1.5f, top + 46f, 3f, 20f), Accent);
+            if (!exercise.Arrived)
+                DrawColor(new Rect(pointer - 4f, top + 43f, 8f, 13f), Gold);
+
+            GUI.Label(new Rect(left + 24f, top + 66f, 80f, 21f), Text("左", "Left"), centerLabel);
+            GUI.Label(new Rect(center - 35f, top + 66f, 70f, 21f), Text("正前", "Ahead"), centerLabel);
+            GUI.Label(new Rect(left + panelWidth - 104f, top + 66f, 80f, 21f), Text("右", "Right"), centerLabel);
+
+            string guidance = Guidance(offset);
+            GUI.Label(new Rect(left, top + 94f, panelWidth, 36f), guidance, centerLabel);
+        }
+
+        private string Guidance(float offset)
+        {
+            if (exercise.Arrived)
+                return Text("目标圈已抵达，按 R 再试一次", "Target reached. Press R to try again.");
+
+            string direction = Text("目标在前方", "Target ahead");
+            if (Mathf.Abs(offset) > exercise.TurnStep * 0.5f)
+            {
+                int angle = Mathf.RoundToInt(Mathf.Abs(offset));
+                direction = offset < 0f ? Text($"目标在左 {angle}°", $"Target {angle}° left")
+                    : Text($"目标在右 {angle}°", $"Target {angle}° right");
+            }
+
+            return direction + Text($"    ·    距圈 {exercise.DistanceToRing:0.0} 米", $"    ·    Ring {exercise.DistanceToRing:0.0} m");
+        }
+
+        private void DrawControls(float width, float height)
+        {
+            const float panelWidth = 694f;
+            float left = (width - panelWidth) / 2f;
+            float top = height - 170f;
+            DrawPanel(new Rect(left, top, panelWidth, 93f));
+
+            bool wasEnabled = GUI.enabled;
+            GUI.enabled = wasEnabled && !exercise.Arrived;
+            GUI.Button(HelmButton(width, height, 0), Text("左转", "Turn left"), steeringButton);
+            GUI.Button(HelmButton(width, height, 1), Text("右转", "Turn right"), steeringButton);
+            if (GUI.Button(HelmButton(width, height, 2), Text("前进", "Forward"), forwardButton))
+                exercise.SetDrive(DriveCommand.Forward);
+            if (GUI.Button(HelmButton(width, height, 3), Text("停止", "Stop"), stopButton))
+                exercise.SetDrive(DriveCommand.Stop);
+            GUI.enabled = wasEnabled;
+        }
+
+        private static float InterfaceScale => Mathf.Min(Screen.width / 1080f, Screen.height / 690f);
+
+        private static Rect HelmButton(float width, float height, int index)
+        {
+            return new Rect((width - 694f) / 2f + 18f + index * 168f, height - 155f, 154f, 63f);
+        }
+
+        private string Text(string zh, string en)
+        {
+            return chinese ? zh : en;
+        }
+
+        private static string Degrees(float angle)
+        {
+            return (Mathf.RoundToInt(angle) % 360).ToString("000");
+        }
+
+        private void SetUpStyles()
+        {
+            interfaceFont = Font.CreateDynamicFontFromOSFont(new[] { "Microsoft YaHei", "SimHei" }, 24);
+            chinese = interfaceFont != null && interfaceFont.HasCharacter('驾') && interfaceFont.HasCharacter('艇');
+            heading = MakeStyle(28, TextAnchor.MiddleLeft, true);
+            status = MakeStyle(22, TextAnchor.MiddleLeft, true);
+            label = MakeStyle(17, TextAnchor.MiddleLeft, false);
+            centerLabel = MakeStyle(18, TextAnchor.MiddleCenter, false);
+
+            buttonTextures = new[]
+            {
+                MakeTexture(new Color(0.11f, 0.29f, 0.37f)),
+                MakeTexture(new Color(0.20f, 0.42f, 0.51f)),
+                MakeTexture(new Color(0.06f, 0.38f, 0.33f)),
+                MakeTexture(new Color(0.09f, 0.54f, 0.45f)),
+                MakeTexture(new Color(0.33f, 0.28f, 0.22f)),
+                MakeTexture(new Color(0.48f, 0.38f, 0.27f))
+            };
+            steeringButton = MakeButton(buttonTextures[0], buttonTextures[1]);
+            forwardButton = MakeButton(buttonTextures[2], buttonTextures[3]);
+            stopButton = MakeButton(buttonTextures[4], buttonTextures[5]);
+        }
+
+        private GUIStyle MakeStyle(int size, TextAnchor alignment, bool bold)
+        {
+            var style = new GUIStyle(GUI.skin.label)
+            {
+                alignment = alignment,
+                fontSize = size,
+                fontStyle = bold ? FontStyle.Bold : FontStyle.Normal
+            };
+            if (chinese)
+                style.font = interfaceFont;
+
+            style.normal.textColor = new Color(0.92f, 0.97f, 0.98f);
+            return style;
+        }
+
+        private GUIStyle MakeButton(Texture2D normal, Texture2D highlighted)
+        {
+            GUIStyle button = MakeStyle(24, TextAnchor.MiddleCenter, true);
+            button.normal.background = normal;
+            button.hover.background = highlighted;
+            button.active.background = highlighted;
+            button.focused.background = normal;
+            button.hover.textColor = Color.white;
+            button.active.textColor = Color.white;
+            button.focused.textColor = Color.white;
+            return button;
+        }
+
+        private static Texture2D MakeTexture(Color color)
+        {
+            var texture = new Texture2D(1, 1);
+            texture.SetPixel(0, 0, color);
+            texture.Apply();
+            return texture;
+        }
+
+        private static void DrawPanel(Rect rect)
+        {
+            DrawColor(rect, new Color(0.019f, 0.075f, 0.10f, 0.97f));
+        }
+
+        private static void DrawColor(Rect rect, Color color)
+        {
+            Color previous = GUI.color;
+            GUI.color = color;
+            GUI.DrawTexture(rect, Texture2D.whiteTexture);
+            GUI.color = previous;
+        }
+
+        private void OnDestroy()
+        {
+            if (interfaceFont != null)
+                Destroy(interfaceFont);
+
+            if (buttonTextures != null)
+                foreach (Texture2D texture in buttonTextures)
+                    Destroy(texture);
+        }
+    }
+}
