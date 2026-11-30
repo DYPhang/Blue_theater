@@ -16,12 +16,15 @@ namespace BlueTheater.SubmarineTraining
         [SerializeField] private Material arrivalMaterial;
         [SerializeField, Range(1f, 45f)] private float turnStep = 15f;
         [SerializeField, Min(1f)] private float turnRate = 30f;
+        [SerializeField, Range(0f, SubmarineDepth.DiveDepth)] private float targetDepth = 5f;
+        [SerializeField, Range(0f, SubmarineDepth.DiveDepth)] private float depthTolerance = 1f;
 
         private const float GoalRadius = 3f;
         private Material startingMaterial;
         private float turnRemaining;
 
         internal SubmarineMotor Boat => boat;
+        internal SubmarineDepth Depth { get; private set; }
         internal DriveCommand Command { get; private set; }
         internal bool Moving => Command != DriveCommand.Stop;
         internal bool Arrived { get; private set; }
@@ -31,6 +34,13 @@ namespace BlueTheater.SubmarineTraining
         internal bool Turning => turnRemaining != 0f;
         internal float RequestedHeading => Mathf.Repeat(Heading + turnRemaining, 360f);
         internal Vector3 TargetPosition => targetRing.transform.position;
+        internal float MinimumPassDepth => Mathf.Max(0f, targetDepth - depthTolerance);
+        internal float MaximumPassDepth => Mathf.Min(SubmarineDepth.DiveDepth, targetDepth + depthTolerance);
+        internal bool IsAtMarker => (SeaPosition(TargetPosition - boat.transform.position)).sqrMagnitude <= GoalRadius * GoalRadius;
+        internal bool IsTooShallow => Depth.CurrentDepth < MinimumPassDepth;
+        internal bool IsTooDeep => Depth.CurrentDepth > MaximumPassDepth;
+
+        private bool HasPassingDepth => !IsTooShallow && !IsTooDeep;
 
         private float TurnRate => Mathf.Max(turnRate, 1f);
 
@@ -57,12 +67,20 @@ namespace BlueTheater.SubmarineTraining
         private void Awake()
         {
             startingMaterial = targetRing.sharedMaterial;
+            Depth = boat.GetComponent<SubmarineDepth>();
         }
 
-        internal void Advance(float seconds, int heldTurn = 0)
+        internal void Advance(float seconds, int heldTurn = 0, bool diveHeld = false, bool surfaceHeld = false)
         {
             if (Arrived || seconds <= 0f)
                 return;
+
+            Depth.Advance(seconds, diveHeld, surfaceHeld);
+            if (IsAtMarker && HasPassingDepth)
+            {
+                Complete();
+                return;
+            }
 
             float rate = TurnRate;
             if (heldTurn != 0)
@@ -96,17 +114,23 @@ namespace BlueTheater.SubmarineTraining
             Vector3 before = boat.transform.position;
             float direction = Command == DriveCommand.Reverse ? -1f : 1f;
             boat.Advance(direction * Speed * seconds, turn);
-            if (TryFindArrival(before, boat.transform.position, out float fraction))
+            if (HasPassingDepth && TryFindArrival(before, boat.transform.position, out float fraction))
             {
                 boat.transform.position = Vector3.Lerp(before, boat.transform.position, fraction);
                 if (turn != 0f)
                     boat.TurnBy(turn * (fraction - 1f));
-                turnRemaining = 0f;
-                Command = DriveCommand.Stop;
-                Arrived = true;
-                targetRing.sharedMaterial = arrivalMaterial;
-                Debug.Log("[Navigation] Reached the target ring and stopped.");
+                Complete();
             }
+        }
+
+        private void Complete()
+        {
+            turnRemaining = 0f;
+            Command = DriveCommand.Stop;
+            Depth.Stop();
+            Arrived = true;
+            targetRing.sharedMaterial = arrivalMaterial;
+            Debug.Log($"[Navigation] Passed the depth marker at {Depth.CurrentDepth:0.00} m and stopped.");
         }
 
         internal void SetDrive(DriveCommand command)
@@ -133,6 +157,7 @@ namespace BlueTheater.SubmarineTraining
             Arrived = false;
             turnRemaining = 0f;
             boat.ResetPosition();
+            Depth.ResetDepth();
             targetRing.sharedMaterial = startingMaterial;
         }
 

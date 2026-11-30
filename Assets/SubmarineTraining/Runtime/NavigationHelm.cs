@@ -8,8 +8,10 @@ namespace BlueTheater.SubmarineTraining
         [SerializeField] private NavigationCourse exercise;
         [SerializeField] private Camera cabinView;
         [SerializeField] private Camera outsideView;
+        [SerializeField] private Transform depthReference;
 
-        private static readonly Vector3 OutsideOffset = new Vector3(-8f, 12f, -17f);
+        private static readonly Vector3 OutsideOffset = new Vector3(-15f, 1.4f, -16f);
+        private static readonly float[] DepthReferenceMarks = { 0f, 5f, 10f };
         private static readonly Color Accent = new Color(0.50f, 0.99f, 0.84f);
         private static readonly Color Gold = new Color(1f, 0.78f, 0.48f);
         private const float HoldToSteerSeconds = 0.25f;
@@ -20,17 +22,21 @@ namespace BlueTheater.SubmarineTraining
         private GUIStyle label;
         private GUIStyle centerLabel;
         private GUIStyle status;
+        private GUIStyle depthNumber;
+        private GUIStyle depthButton;
         private GUIStyle steeringButton;
         private GUIStyle forwardButton;
         private GUIStyle stopButton;
         private Texture2D[] buttonTextures;
         private int mouseTurn;
+        private int mouseDepth;
         private int lastHeldTurn;
         private float heldTurnSeconds;
 
         internal bool Outside { get; private set; }
         internal Camera CabinView => cabinView;
         internal Camera OutsideView => outsideView;
+        internal Transform DepthReference => depthReference;
         internal bool RunInRealTime { get; set; } = true;
 
         private void Start()
@@ -54,7 +60,10 @@ namespace BlueTheater.SubmarineTraining
             ReadHelmKeys();
 
             if (RunInRealTime)
-                ReadSteering(Time.deltaTime);
+            {
+                int mouseTurnPressed = ReadMouseControls();
+                ReadSteering(Time.deltaTime, mouseTurnPressed);
+            }
         }
 
         private void ReadHelmKeys()
@@ -74,9 +83,9 @@ namespace BlueTheater.SubmarineTraining
             return Input.GetKeyDown(letter) || Input.GetKeyDown(arrow);
         }
 
-        private void ReadSteering(float seconds)
+        private int ReadMouseControls()
         {
-            int mousePressed = 0;
+            int turnPressed = 0;
             if (!Outside && Input.GetMouseButtonDown(0))
             {
                 float scale = InterfaceScale;
@@ -85,15 +94,30 @@ namespace BlueTheater.SubmarineTraining
                 Vector3 pointer = Input.mousePosition;
                 Vector2 position = new Vector2(pointer.x / scale, (Screen.height - pointer.y) / scale);
                 if (HelmButton(width, height, 0).Contains(position))
-                    mousePressed = -1;
+                    turnPressed = -1;
                 else if (HelmButton(width, height, 1).Contains(position))
-                    mousePressed = 1;
-                mouseTurn = mousePressed;
+                    turnPressed = 1;
+                mouseTurn = turnPressed;
+
+                if (DepthButton(width, height, 0).Contains(position))
+                    mouseDepth = 1;
+                else if (DepthButton(width, height, 1).Contains(position))
+                    mouseDepth = -1;
+                else
+                    mouseDepth = 0;
             }
 
             if (Outside || !Input.GetMouseButton(0))
+            {
                 mouseTurn = 0;
+                mouseDepth = 0;
+            }
 
+            return turnPressed;
+        }
+
+        private void ReadSteering(float seconds, int mousePressed)
+        {
             bool leftHeld = Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow) || mouseTurn == -1;
             bool rightHeld = Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow) || mouseTurn == 1;
             bool leftPressed = Pressed(KeyCode.A, KeyCode.LeftArrow) || mousePressed == -1;
@@ -101,10 +125,11 @@ namespace BlueTheater.SubmarineTraining
             int held = TurnDirection(leftHeld, rightHeld);
             int tapped = TurnDirection(leftHeld || leftPressed, rightHeld || rightPressed);
             int pressed = (leftPressed || rightPressed) ? tapped : 0;
-            AdvanceSteering(pressed, held, seconds);
+            AdvanceSteering(pressed, held, seconds, Input.GetKey(KeyCode.Q) || mouseDepth == 1,
+                Input.GetKey(KeyCode.E) || mouseDepth == -1);
         }
 
-        internal void AdvanceSteering(int pressedTurn, int heldTurn, float seconds)
+        internal void AdvanceSteering(int pressedTurn, int heldTurn, float seconds, bool diveHeld = false, bool surfaceHeld = false)
         {
             if (pressedTurn == 0 && heldTurn != lastHeldTurn)
                 pressedTurn = heldTurn;
@@ -122,7 +147,7 @@ namespace BlueTheater.SubmarineTraining
 
             // A tap completes one step. A hold steers at the same rate until release.
             int continuousTurn = heldTurnSeconds >= HoldToSteerSeconds ? heldTurn : 0;
-            exercise.Advance(seconds, continuousTurn);
+            exercise.Advance(seconds, continuousTurn, diveHeld, surfaceHeld);
         }
 
         private static int TurnDirection(bool left, bool right)
@@ -139,7 +164,7 @@ namespace BlueTheater.SubmarineTraining
         internal void ResetExercise()
         {
             exercise.ResetCourse();
-            ClearSteeringInput();
+            ClearHeldControls();
             SetView(false);
             FollowBoat();
             Debug.Log("[Navigation] Reset.");
@@ -155,12 +180,13 @@ namespace BlueTheater.SubmarineTraining
         private void OnApplicationFocus(bool focused)
         {
             if (!focused)
-                ClearSteeringInput();
+                ClearHeldControls();
         }
 
-        private void ClearSteeringInput()
+        private void ClearHeldControls()
         {
             mouseTurn = 0;
+            mouseDepth = 0;
             lastHeldTurn = 0;
             heldTurnSeconds = 0f;
         }
@@ -173,8 +199,9 @@ namespace BlueTheater.SubmarineTraining
         private void FollowBoat()
         {
             Vector3 position = exercise.Boat.transform.position;
+            position.y = SubmarineDepth.WaterLevel;
             outsideView.transform.position = position + OutsideOffset;
-            outsideView.transform.LookAt(position + Vector3.forward * 4f);
+            outsideView.transform.LookAt(position + new Vector3(0f, -4.5f, 2f));
         }
 
         private void OnGUI()
@@ -189,11 +216,15 @@ namespace BlueTheater.SubmarineTraining
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
 
             DrawStatus();
+            DrawDepthReadout(width);
             if (!Outside)
             {
                 DrawNavigationInstrument(width, height);
+                DrawDepthControls(width, height);
                 DrawControls(width, height);
             }
+            else
+                DrawDepthReferenceLabels(scale, width, height);
 
             const float footerWidth = 720f;
             float footerLeft = (width - footerWidth) / 2f;
@@ -204,7 +235,7 @@ namespace BlueTheater.SubmarineTraining
                     "W / ↑ Forward     S / ↓ Reverse     A / ← Left     D / → Right     Space Stop"), centerLabel);
             string hint = Outside ? Text("Tab  返回舱内", "Tab  Return to helm") : Text("Tab  舱外查看", "Tab  Outside view");
             GUI.Label(new Rect(footerLeft, footerTop + 27f, footerWidth, 28f),
-                hint + Text("      R  从头再来      按住可持续转向", "      R  Restart      Hold to steer"), centerLabel);
+                hint + Text("    R 重来    按住 Q 下潜 / E 上浮", "    R Restart    Hold Q to dive / E to surface"), centerLabel);
 
             GUI.matrix = previous;
         }
@@ -215,7 +246,7 @@ namespace BlueTheater.SubmarineTraining
             GUI.Label(new Rect(42f, 29f, 278f, 38f),
                 Outside ? Text("舱外观察", "Outside view") : Text("舱内驾驶台", "Cabin helm"), heading);
             string state = exercise.Arrived
-                ? Text("已到达 · 已停车", "Arrived · Stopped")
+                ? Text("训练完成 · 已停车", "Training complete · Stopped")
                 : exercise.Command switch
                 {
                     DriveCommand.Forward => Text("正在航行", "Under way"),
@@ -228,6 +259,79 @@ namespace BlueTheater.SubmarineTraining
             if (Outside)
                 reading += Text($"  ·  距圈 {exercise.DistanceToRing:0.0} 米", $"  ·  Ring {exercise.DistanceToRing:0.0} m");
             GUI.Label(new Rect(42f, 115f, 278f, 26f), reading, label);
+        }
+
+        private void DrawDepthReadout(float width)
+        {
+            const float panelWidth = 315f;
+            float left = width - panelWidth - 24f;
+            DrawPanel(new Rect(left, 22f, panelWidth, 142f));
+            SubmarineDepth depth = exercise.Depth;
+            float current = depth.CurrentDepth;
+            GUI.Label(new Rect(left + 18f, 31f, 279f, 39f),
+                Text($"当前深度  {current:0.0} 米", $"Current depth  {current:0.0} m"), depthNumber);
+            string state = Text("深度保持中", "Holding depth");
+            if (current <= 0f)
+                state = Text("已在水面", "At the surface");
+            else if (current >= SubmarineDepth.DiveDepth)
+                state = Text("已到练习深度下限", "Depth limit reached");
+            else if (depth.MovementDirection > 0)
+                state = Text("正在下潜", "Diving");
+            else if (depth.MovementDirection < 0)
+                state = Text("正在上浮", "Surfacing");
+            bool inRange = !exercise.IsTooShallow && !exercise.IsTooDeep;
+            if (exercise.Arrived)
+                state = Text("航标已通过", "Marker passed");
+            else if (exercise.IsAtMarker && exercise.IsTooShallow)
+                state = Text("航标圈内 · 太浅，继续下潜", "At marker · Too shallow, dive");
+            else if (exercise.IsAtMarker && exercise.IsTooDeep)
+                state = Text("航标圈内 · 太深，继续上浮", "At marker · Too deep, rise");
+
+            Color previous = label.normal.textColor;
+            if (exercise.Arrived || inRange)
+                label.normal.textColor = Accent;
+            else if (exercise.IsAtMarker)
+                label.normal.textColor = Gold;
+            GUI.Label(new Rect(left + 18f, 80f, 279f, 27f), state, label);
+            label.normal.textColor = previous;
+            string band = $"{exercise.MinimumPassDepth:0.#}–{exercise.MaximumPassDepth:0.#}";
+            GUI.Label(new Rect(left + 18f, 116f, 279f, 26f),
+                Text($"过标深度 {band} 米", $"Marker depth {band} m"), label);
+        }
+
+        private void DrawDepthControls(float width, float height)
+        {
+            const float panelWidth = 694f;
+            float left = (width - panelWidth) / 2f;
+            float top = height - 244f;
+            DrawPanel(new Rect(left, top, panelWidth, 65f));
+            bool wasEnabled = GUI.enabled;
+            GUI.enabled = wasEnabled && !exercise.Arrived;
+            GUI.Button(DepthButton(width, height, 0), Text("按住下潜  Q", "Hold to dive  Q"), depthButton);
+            GUI.Button(DepthButton(width, height, 1), Text("按住上浮  E", "Hold to surface  E"), depthButton);
+            GUI.enabled = wasEnabled;
+        }
+
+        private static Rect DepthButton(float width, float height, int index)
+        {
+            return new Rect((width - 694f) / 2f + 16f + index * 338f, height - 234f, 324f, 45f);
+        }
+
+        private void DrawDepthReferenceLabels(float scale, float width, float height)
+        {
+            foreach (float mark in DepthReferenceMarks)
+            {
+                Vector3 world = depthReference.position + new Vector3(0.9f, -mark, 0f);
+                Vector3 pixel = outsideView.WorldToScreenPoint(world);
+                float x = pixel.x / scale + 9f;
+                float y = height - pixel.y / scale - 12f;
+                if (pixel.z <= 0f || x < 12f || x + 91f > width - 12f || y < 12f || y > height - 108f)
+                    continue;
+
+                string caption = mark == 0f ? Text("水面 0 米", "Surface 0 m") : Text($"{mark:0} 米", $"{mark:0} m");
+                DrawPanel(new Rect(x, y, 90f, 26f));
+                GUI.Label(new Rect(x, y, 90f, 26f), caption, centerLabel);
+            }
         }
 
         private void DrawNavigationInstrument(float width, float height)
@@ -266,7 +370,9 @@ namespace BlueTheater.SubmarineTraining
         private string Guidance(float offset)
         {
             if (exercise.Arrived)
-                return Text("目标圈已抵达，按 R 再试一次", "Target reached. Press R to try again.");
+                return Text("已按要求通过航标，按 R 重来", "Depth marker passed. Press R to restart.");
+            if (exercise.IsAtMarker)
+                return Text("可按空格停车，再调整深度", "Press Space to stop and adjust depth.");
 
             string direction = Text("目标在前方", "Target ahead");
             if (Mathf.Abs(offset) > exercise.TurnStep * 0.5f)
@@ -320,6 +426,7 @@ namespace BlueTheater.SubmarineTraining
             chinese = interfaceFont != null && interfaceFont.HasCharacter('驾') && interfaceFont.HasCharacter('艇');
             heading = MakeStyle(28, TextAnchor.MiddleLeft, true);
             status = MakeStyle(22, TextAnchor.MiddleLeft, true);
+            depthNumber = MakeStyle(23, TextAnchor.MiddleLeft, true);
             label = MakeStyle(17, TextAnchor.MiddleLeft, false);
             centerLabel = MakeStyle(18, TextAnchor.MiddleCenter, false);
 
@@ -335,6 +442,8 @@ namespace BlueTheater.SubmarineTraining
             steeringButton = MakeButton(buttonTextures[0], buttonTextures[1]);
             forwardButton = MakeButton(buttonTextures[2], buttonTextures[3]);
             stopButton = MakeButton(buttonTextures[4], buttonTextures[5]);
+            depthButton = MakeButton(buttonTextures[2], buttonTextures[3]);
+            depthButton.fontSize = 20;
         }
 
         private GUIStyle MakeStyle(int size, TextAnchor alignment, bool bold)

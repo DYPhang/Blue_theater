@@ -38,7 +38,8 @@ namespace BlueTheater.SubmarineTraining
         {
             var helm = FindAnyObjectByType<NavigationHelm>();
             var exercise = FindAnyObjectByType<NavigationCourse>();
-            Require(helm != null && exercise != null && SceneManager.GetActiveScene().name == "SubmarineTraining", "Player opens the navigation scene");
+            Require(helm != null && exercise != null && SceneManager.GetActiveScene().name == "SubmarineTraining",
+                "Player opens the formal submarine training scene");
             helm.RunInRealTime = false;
             Vector3 origin = exercise.Boat.transform.position;
             Require(!helm.Outside && helm.CabinView.isActiveAndEnabled && !helm.OutsideView.isActiveAndEnabled, "Only the cabin camera is active on launch");
@@ -96,6 +97,9 @@ namespace BlueTheater.SubmarineTraining
             exercise.Advance(2f);
             Require(!exercise.Moving && Close(exercise.Speed, 0f) && Close(exercise.DistanceToRing, remaining), "Stop holds position and clears speed");
 
+            helm.AdvanceSteering(0, 0, 5f, diveHeld: true);
+            Require(Close(exercise.Depth.CurrentDepth, 5f) && !exercise.Arrived,
+                "Holding dive to five metres outside the ring does not complete the course");
             exercise.SetDrive(DriveCommand.Forward);
             for (int step = 0; step < 70 && !exercise.Arrived; step++)
                 exercise.Advance(0.1f);
@@ -119,11 +123,13 @@ namespace BlueTheater.SubmarineTraining
             exercise.RequestTurn(1);
             exercise.RequestTurn(1);
             exercise.Advance(1f);
+            exercise.Advance(5f, diveHeld: true);
             exercise.SetDrive(DriveCommand.Forward);
             helm.ToggleView();
             Require(helm.Outside && exercise.Moving && exercise.Boat.GetInstanceID() == id, "Camera switch preserves an active command");
             exercise.Advance(30f);
-            Require(exercise.Arrived && !exercise.Moving && Close(Vector3.Distance(origin, exercise.Boat.transform.position), 19f),
+            Vector3 crossing = exercise.Boat.transform.position - origin;
+            Require(exercise.Arrived && !exercise.Moving && Close(new Vector2(crossing.x, crossing.z).magnitude, 19f),
                 "A large movement step cannot overshoot the ring");
 
             helm.ResetExercise();
@@ -139,12 +145,14 @@ namespace BlueTheater.SubmarineTraining
                 "Forward replaces the reverse command and uses the same boat across views");
             helm.ResetExercise();
             exercise.Boat.TurnBy(210f);
+            exercise.Advance(5f, diveHeld: true);
             exercise.SetDrive(DriveCommand.Reverse);
             exercise.Advance(30f);
             Require(exercise.Arrived && exercise.Command == DriveCommand.Stop && Close(exercise.Speed, 0f)
                 && Close(exercise.DistanceToRing, 0f), "Entering the ring in reverse stops the boat");
 
             helm.ResetExercise();
+            exercise.Advance(5f, diveHeld: true);
             exercise.RequestTurn(1);
             exercise.RequestTurn(1);
             exercise.SetDrive(DriveCommand.Forward);
@@ -159,6 +167,103 @@ namespace BlueTheater.SubmarineTraining
                 && Close(exercise.Heading, arrivalHeading), "Arrival during a turn stops motion and clears the unfinished turn");
 
             VerifyHeldSteering(helm, exercise, origin);
+            VerifyDepth(helm, exercise);
+            VerifyMarkerDepth(helm, exercise);
+        }
+
+        private static void VerifyDepth(NavigationHelm helm, NavigationCourse course)
+        {
+            helm.ResetExercise();
+            SubmarineDepth depth = course.Depth;
+            Transform marker = helm.DepthReference;
+            Vector3 referenceStart = marker.position;
+            Vector3 origin = course.Boat.transform.position;
+            Require(Close(depth.CurrentDepth, 0f) && depth.MovementDirection == 0 && Close(referenceStart.y, 0f),
+                "The boat and fixed waterline start at depth zero");
+
+            depth.Advance(0.1f, true, false);
+            Require(Close(depth.CurrentDepth, 0.1f) && depth.MovementDirection == 1,
+                "A quick press only moves for the time the dive control was held");
+            depth.Advance(2f, false, false);
+            Require(Close(depth.CurrentDepth, 0.1f) && depth.MovementDirection == 0,
+                "A released quick press does not keep diving");
+            for (int frame = 0; frame < 39; frame++)
+                depth.Advance(0.1f, true, false);
+            Require(Close(depth.CurrentDepth, 4f) && Close(course.Boat.transform.position.y, -4f) && depth.MovementDirection == 1,
+                "Holding dive for four seconds moves down four metres");
+            depth.Advance(2f, false, false);
+            Require(Close(depth.CurrentDepth, 4f) && depth.MovementDirection == 0,
+                "Releasing a long dive holds the actual depth");
+
+            helm.ToggleView();
+            depth.Advance(1f, false, false);
+            Require(helm.Outside && Close(depth.CurrentDepth, 4f) && marker.position == referenceStart,
+                "Switching outside preserves the held depth and fixed world reference");
+            depth.Advance(2f, false, true);
+            Require(Close(depth.CurrentDepth, 2f) && depth.MovementDirection == -1, "Holding surface rises gradually");
+            depth.Advance(10f, false, false);
+            Require(Close(depth.CurrentDepth, 2f) && depth.MovementDirection == 0, "Releasing surface also holds depth");
+            depth.Advance(12f, false, true);
+            depth.Advance(1f, false, true);
+            Require(Close(depth.CurrentDepth, 0f) && course.Boat.transform.position == origin,
+                "Holding surface stops at the waterline without overshooting");
+            Require(depth.MovementDirection == 0, "No upward movement remains while holding surface at zero");
+
+            course.SetDrive(DriveCommand.Forward);
+            for (int step = 0; step < 20; step++)
+                helm.AdvanceSteering(0, 0, 0.1f, diveHeld: true);
+            Require(Close(course.Boat.transform.position.z, origin.z + 6f) && Close(depth.CurrentDepth, 2f),
+                "Forward travel and diving work together on the same boat");
+            depth.Advance(2f, true, true);
+            Require(Close(depth.CurrentDepth, 2f) && depth.MovementDirection == 0, "Opposing depth inputs keep the current depth");
+            depth.Advance(10f, true, false);
+            depth.Advance(1f, true, false);
+            Require(Close(depth.CurrentDepth, 10f) && Close(course.Boat.transform.position.y, -10f),
+                "Sustained dive stops at the ten metre practice limit");
+            helm.ResetExercise();
+            depth.Advance(1f, false, false);
+            Require(!helm.Outside && !course.Moving && course.Boat.transform.position == origin
+                && Close(depth.CurrentDepth, 0f) && depth.MovementDirection == 0,
+                "Reset clears vertical and horizontal motion and restores the cabin");
+        }
+
+        private static void VerifyMarkerDepth(NavigationHelm helm, NavigationCourse course)
+        {
+            Require(Close(course.MinimumPassDepth, 4f) && Close(course.MaximumPassDepth, 6f),
+                "The formal scene uses the four- to six-metre marker band");
+
+            helm.ResetExercise();
+            course.Boat.TurnBy(30f);
+            course.SetDrive(DriveCommand.Forward);
+            course.Advance(7f);
+            Require(course.IsAtMarker && course.IsTooShallow && course.Moving && !course.Arrived,
+                "A surface crossing reaches the marker but leaves movement and the objective active");
+            course.SetDrive(DriveCommand.Stop);
+            Vector3 markerPosition = course.Boat.transform.position;
+            helm.AdvanceSteering(0, 0, 3f, diveHeld: true);
+            Require(course.IsAtMarker && course.IsTooShallow && !course.Arrived,
+                "The stopped boat remains unqualified at three metres in the ring");
+            helm.AdvanceSteering(0, 0, 1f, diveHeld: true);
+            Require(course.Arrived && !course.Moving && Close(course.Depth.CurrentDepth, 4f)
+                && Close(course.Boat.transform.position.x, markerPosition.x) && Close(course.Boat.transform.position.z, markerPosition.z),
+                "Adjusting depth while stopped passes at the inclusive four-metre boundary");
+            helm.AdvanceSteering(0, 0, 5f, surfaceHeld: true);
+            Require(course.Arrived && course.Depth.MovementDirection == 0 && Close(course.Depth.CurrentDepth, 4f),
+                "Completed training holds the passing depth until reset");
+
+            helm.ResetExercise();
+            Require(!course.Arrived && !course.IsAtMarker && Close(course.Depth.CurrentDepth, 0f),
+                "Restart restores the surface and reopens the marker objective");
+            course.Boat.TurnBy(30f);
+            course.Advance(8f, diveHeld: true);
+            course.SetDrive(DriveCommand.Forward);
+            course.Advance(7f);
+            Require(course.IsAtMarker && course.IsTooDeep && course.Moving && !course.Arrived,
+                "Entering at eight metres leaves the course active and reports too deep");
+            course.SetDrive(DriveCommand.Stop);
+            helm.AdvanceSteering(0, 0, 2f, surfaceHeld: true);
+            Require(course.Arrived && Close(course.Depth.CurrentDepth, 6f),
+                "Surfacing inside the ring passes at the inclusive six-metre boundary");
         }
 
         private static void VerifyHeldSteering(NavigationHelm helm, NavigationCourse exercise, Vector3 origin)
