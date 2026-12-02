@@ -171,6 +171,79 @@ namespace BlueTheater.SubmarineTraining
             VerifyMarkerDepth(helm, exercise);
             VerifyChartExercise(helm, exercise);
             VerifyPauseExercise(helm, exercise);
+            VerifyObservationExercise(helm, exercise);
+        }
+
+        private static void VerifyObservationExercise(NavigationHelm helm, NavigationCourse course)
+        {
+            helm.ResetExercise();
+            ObservationExercise observation = helm.Observation;
+            Vector3 initialPosition = observation.TargetPositionAt(0f);
+            Vector3 corner = observation.TargetPositionAt(20f / 1.5f);
+            Vector3 loop = observation.TargetPositionAt(80f / 1.5f);
+            Require(Vector3.Distance(corner - initialPosition, Vector3.right * 20f) < 0.01f
+                && Vector3.Distance(loop, initialPosition) < 0.01f, "The contact follows the fixed route and loops");
+
+            helm.AdvanceSteering(0, 0, 2f);
+            Require(observation.TargetPositionAt(course.ElapsedSeconds) != initialPosition
+                && observation.ReportAt(course.ElapsedSeconds) == null, "The target moves before the first request");
+            Require(!helm.RequestObservation(), "Requests need an open cabin chart");
+            helm.ToggleChart();
+            Require(observation.ReportAt(course.ElapsedSeconds) == null, "Opening the chart does not generate a report");
+            Require(helm.RequestObservation(), "A request produces the first report");
+            ObservationReport first = observation.ReportAt(course.ElapsedSeconds).Value;
+            Vector3 seenPosition = observation.TargetPositionAt(course.ElapsedSeconds);
+            Require(observation.ReportCount == 1 && Close(first.Age, 0f) && !first.Expired
+                && seenPosition != first.Center && Vector3.Distance(seenPosition, first.Center) <= first.Radius,
+                "Fresh report gives an approximate region that contains the sampled position");
+            Require(!helm.RequestObservation() && observation.ReportCount == 1
+                && Close(observation.SecondsUntilReady(course.ElapsedSeconds), 3f), "Another request must wait three seconds");
+
+            helm.ToggleView();
+            helm.AdvanceSteering(0, 0, 3f);
+            Require(!helm.RequestObservation() && observation.ReportCount == 1,
+                "Outside view cannot request a report even when the cooldown has elapsed");
+            helm.ToggleView();
+            helm.ToggleChart();
+            helm.AdvanceSteering(0, 0, 4f);
+            helm.ToggleChart();
+            ObservationReport aged = observation.ReportAt(course.ElapsedSeconds).Value;
+            Require(aged.Center == first.Center && aged.Expired && aged.Radius > first.Radius && Close(aged.Age, 7f),
+                "Without another request, the contact moves but the old ring stays and grows when the chart is closed");
+
+            var plot = new Rect(14f, 40f, 212f, 153f);
+            NavigationChart.Projection projection = helm.Chart.Project(plot, course.Boat.transform.position, course.TargetPosition, aged);
+            Vector2 reportCenter = projection.ToScreen(aged.Center);
+            Vector2 rim = Vector2.one * (aged.Radius * projection.PixelsPerMetre);
+            Require(plot.Contains(reportCenter - rim) && plot.Contains(reportCenter + rim),
+                "The chart framing contains the aged uncertainty region");
+
+            Require(helm.RequestObservation(), "An expired report can be replaced by a new request");
+            ObservationReport refreshed = observation.ReportAt(course.ElapsedSeconds).Value;
+            Require(observation.ReportCount == 2 && refreshed.Center != first.Center && !refreshed.Expired
+                && Close(refreshed.Age, 0f) && Close(refreshed.Radius, first.Radius),
+                "The next report moves to a new region and restores fresh accuracy");
+            Require(Vector3.Distance(observation.TargetPositionAt(course.ElapsedSeconds), refreshed.Center) <= refreshed.Radius,
+                "The refreshed region contains the target's new sampled position");
+            Vector3 beforePause = observation.TargetPositionAt(course.ElapsedSeconds);
+
+            helm.TogglePause();
+            helm.AdvanceSteering(0, 0, 12f);
+            Require(!helm.RequestObservation() && observation.ReportCount == 2
+                && observation.TargetPositionAt(course.ElapsedSeconds) == beforePause
+                && Close(observation.ReportAt(course.ElapsedSeconds).Value.Age, 0f)
+                && Close(observation.SecondsUntilReady(course.ElapsedSeconds), 3f),
+                "Pause freezes the contact, report age and request cooldown");
+            helm.TogglePause();
+            helm.AdvanceSteering(0, 0, 3f);
+            Require(helm.RequestObservation() && observation.ReportCount == 3
+                && observation.TargetPositionAt(course.ElapsedSeconds) != beforePause,
+                "After resuming, another request succeeds at the cooldown boundary");
+
+            helm.ResetExercise();
+            Require(!helm.ChartVisible && observation.ReportCount == 0 && observation.ReportAt(course.ElapsedSeconds) == null
+                && observation.TargetPositionAt(course.ElapsedSeconds) == initialPosition
+                && Close(observation.SecondsUntilReady(course.ElapsedSeconds), 0f), "Restart clears reports, cooldown and patrol progress");
         }
 
         private static void VerifyPauseExercise(NavigationHelm helm, NavigationCourse course)

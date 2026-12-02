@@ -40,12 +40,15 @@ namespace BlueTheater.SubmarineTraining
         internal Transform DepthReference => depthReference;
         internal bool RunInRealTime { get; set; } = true;
         internal NavigationChart Chart { get; private set; }
+        internal ObservationExercise Observation { get; private set; }
         internal bool ChartVisible => chartOpen && !Outside;
         internal bool IsPaused { get; private set; }
 
         private void Start()
         {
-            Chart = new NavigationChart(exercise.Boat.transform.position);
+            Vector3 origin = exercise.Boat.transform.position;
+            Chart = new NavigationChart(origin);
+            Observation = new ObservationExercise(origin);
             SetView(false);
             FollowBoat();
             Debug.Log("[Navigation] Ready at the helm.");
@@ -72,6 +75,8 @@ namespace BlueTheater.SubmarineTraining
                 ToggleView();
             if (!Outside && Input.GetKeyDown(KeyCode.M))
                 ToggleChart();
+            if (Input.GetKeyDown(KeyCode.F))
+                RequestObservation();
 
             ReadHelmKeys();
 
@@ -186,6 +191,15 @@ namespace BlueTheater.SubmarineTraining
             Debug.Log(chartOpen ? "[Chart] Open." : "[Chart] Closed.");
         }
 
+        internal bool RequestObservation()
+        {
+            if (IsPaused || exercise.Arrived || !ChartVisible || !Observation.RequestReport(exercise.ElapsedSeconds))
+                return false;
+
+            Debug.Log($"[Chart] Report {Observation.ReportCount} received.");
+            return true;
+        }
+
         internal void TogglePause()
         {
             IsPaused = !IsPaused;
@@ -199,6 +213,7 @@ namespace BlueTheater.SubmarineTraining
         {
             IsPaused = false;
             exercise.ResetCourse();
+            Observation.Reset();
             chartOpen = false;
             ClearHeldControls();
             SetView(false);
@@ -259,11 +274,7 @@ namespace BlueTheater.SubmarineTraining
                 DrawDepthControls(width, height);
                 DrawControls(width, height);
                 if (ChartVisible)
-                {
-                    Rect panel = new Rect(width - 252f, 178f, 228f, 254f);
-                    DrawPanel(panel);
-                    Chart.Draw(panel, exercise, centerLabel, Text("↑ 北", "↑ N"));
-                }
+                    DrawChart(width);
             }
             else
                 DrawDepthReferenceLabels(scale, width, height);
@@ -305,6 +316,42 @@ namespace BlueTheater.SubmarineTraining
             if (GUI.Button(new Rect(left + 24f, top + 139f, panelWidth - 48f, 52f),
                 Text("重开本关", "Restart training"), steeringButton))
                 ResetExercise();
+        }
+
+        private void DrawChart(float width)
+        {
+            Rect panel = new Rect(width - 264f, 178f, 240f, 280f);
+            DrawPanel(panel);
+            float trainingTime = exercise.ElapsedSeconds;
+            ObservationReport? latest = Observation.ReportAt(trainingTime);
+            var map = new Rect(panel.x + 14f, panel.y + 40f, panel.width - 28f, 153f);
+            GUI.Label(new Rect(panel.x, panel.y + 9f, panel.width, 27f),
+                Text("↑ 北 · 观测海图", "↑ N · Observation chart"), centerLabel);
+            Chart.Draw(map, exercise, latest);
+
+            string message = Text("还没有观测报告", "No observation report");
+            if (latest is ObservationReport report)
+            {
+                int count = Observation.ReportCount;
+                int age = Mathf.FloorToInt(report.Age);
+                message = report.Expired
+                    ? Text($"报告 {count} 已过期 · {age} 秒前", $"Expired #{count} · {age} s ago")
+                    : Text($"观测报告 {count} · {age} 秒前", $"Report #{count} · {age} s ago");
+            }
+            GUI.Label(new Rect(panel.x, map.yMax + 5f, panel.width, 24f), message, centerLabel);
+
+            int wait = Mathf.CeilToInt(Observation.SecondsUntilReady(trainingTime));
+            string button = wait > 0
+                ? Text($"可再次观测 · {wait} 秒", $"Ready in {wait} s")
+                : Text("请求观测  F", "Request report  F");
+            bool wasEnabled = GUI.enabled;
+            if (exercise.Arrived)
+                button = Text("按 R 重开练习", "Press R to restart");
+            GUI.enabled = wasEnabled && !IsPaused && !exercise.Arrived && wait == 0;
+            if (GUI.Button(new Rect(panel.x + 14f, panel.yMax - 50f, panel.width - 28f, 36f),
+                button, steeringButton))
+                RequestObservation();
+            GUI.enabled = wasEnabled;
         }
 
         private void DrawStatus()
@@ -421,8 +468,8 @@ namespace BlueTheater.SubmarineTraining
             string headingReadout = $"{Degrees(exercise.Heading)}°";
             if (exercise.Turning)
                 headingReadout += $" → {Degrees(exercise.RequestedHeading)}°";
-            string headings = Text($"艇头 {headingReadout}      目标 {Degrees(exercise.TargetHeading)}°",
-                $"Heading {headingReadout}      Target {Degrees(exercise.TargetHeading)}°");
+            string headings = Text($"艇头 {headingReadout}      航标 {Degrees(exercise.TargetHeading)}°",
+                $"Heading {headingReadout}      Marker {Degrees(exercise.TargetHeading)}°");
             GUI.Label(new Rect(left, top + 7f, panelWidth, 32f), headings, centerLabel);
 
             float offset = exercise.TargetOffset;
@@ -450,12 +497,12 @@ namespace BlueTheater.SubmarineTraining
             if (exercise.IsAtMarker)
                 return Text("可按空格停车，再调整深度", "Press Space to stop and adjust depth.");
 
-            string direction = Text("目标在前方", "Target ahead");
+            string direction = Text("航标在前方", "Marker ahead");
             if (Mathf.Abs(offset) > exercise.TurnStep * 0.5f)
             {
                 int angle = Mathf.RoundToInt(Mathf.Abs(offset));
-                direction = offset < 0f ? Text($"目标在左 {angle}°", $"Target {angle}° left")
-                    : Text($"目标在右 {angle}°", $"Target {angle}° right");
+                direction = offset < 0f ? Text($"航标在左 {angle}°", $"Marker {angle}° left")
+                    : Text($"航标在右 {angle}°", $"Marker {angle}° right");
             }
 
             return direction + Text($"    ·    距圈 {exercise.DistanceToRing:0.0} 米", $"    ·    Ring {exercise.DistanceToRing:0.0} m");
