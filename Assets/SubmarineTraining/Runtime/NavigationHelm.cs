@@ -41,6 +41,7 @@ namespace BlueTheater.SubmarineTraining
         internal bool RunInRealTime { get; set; } = true;
         internal NavigationChart Chart { get; private set; }
         internal bool ChartVisible => chartOpen && !Outside;
+        internal bool IsPaused { get; private set; }
 
         private void Start()
         {
@@ -57,6 +58,15 @@ namespace BlueTheater.SubmarineTraining
                 ResetExercise();
                 return;
             }
+
+            if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                TogglePause();
+                return;
+            }
+
+            if (IsPaused)
+                return;
 
             if (Input.GetKeyDown(KeyCode.Tab))
                 ToggleView();
@@ -137,6 +147,9 @@ namespace BlueTheater.SubmarineTraining
 
         internal void AdvanceSteering(int pressedTurn, int heldTurn, float seconds, bool diveHeld = false, bool surfaceHeld = false)
         {
+            if (IsPaused)
+                return;
+
             if (pressedTurn == 0 && heldTurn != lastHeldTurn)
                 pressedTurn = heldTurn;
             if (pressedTurn != 0)
@@ -173,8 +186,18 @@ namespace BlueTheater.SubmarineTraining
             Debug.Log(chartOpen ? "[Chart] Open." : "[Chart] Closed.");
         }
 
+        internal void TogglePause()
+        {
+            IsPaused = !IsPaused;
+            // A new mouse press is required after using the menu.
+            mouseTurn = 0;
+            mouseDepth = 0;
+            Debug.Log(IsPaused ? "[Navigation] Paused." : "[Navigation] Resumed.");
+        }
+
         internal void ResetExercise()
         {
+            IsPaused = false;
             exercise.ResetCourse();
             chartOpen = false;
             ClearHeldControls();
@@ -255,9 +278,33 @@ namespace BlueTheater.SubmarineTraining
             string hint = Outside ? Text("Tab  返回舱内", "Tab  Return to helm")
                 : Text("Tab  舱外查看    M 海图", "Tab  Outside view    M Chart");
             GUI.Label(new Rect(footerLeft, footerTop + 27f, footerWidth, 28f),
-                hint + Text("    R 重来    按住 Q 下潜 / E 上浮", "    R Restart    Hold Q to dive / E to surface"), centerLabel);
+                hint + Text("    R 重来    按住 Q 下潜 / E 上浮    Esc 暂停",
+                    "    R Restart    Hold Q / E to dive / surface    Esc Pause"), centerLabel);
+
+            if (IsPaused)
+                DrawPauseMenu(width, height);
 
             GUI.matrix = previous;
+        }
+
+        private void DrawPauseMenu(float width, float height)
+        {
+            DrawColor(new Rect(0f, 0f, width, height), new Color(0f, 0f, 0f, 0.42f));
+            const float panelWidth = 360f;
+            const float panelHeight = 224f;
+            float left = (width - panelWidth) * 0.5f;
+            const float top = 46f;
+            DrawPanel(new Rect(left, top, panelWidth, panelHeight));
+            GUI.Label(new Rect(left + 24f, top + 16f, panelWidth - 48f, 38f),
+                Text("训练已暂停", "Training paused"), heading);
+
+            if (GUI.Button(new Rect(left + 24f, top + 71f, panelWidth - 48f, 52f),
+                Text("继续", "Resume"), forwardButton))
+                TogglePause();
+
+            if (GUI.Button(new Rect(left + 24f, top + 139f, panelWidth - 48f, 52f),
+                Text("重开本关", "Restart training"), steeringButton))
+                ResetExercise();
         }
 
         private void DrawStatus()
@@ -273,12 +320,19 @@ namespace BlueTheater.SubmarineTraining
                     DriveCommand.Reverse => Text("正在倒车", "Reversing"),
                     _ => Text("已停止", "Stopped")
                 };
-            status.normal.textColor = exercise.Arrived || exercise.Moving ? Accent : Gold;
+            if (IsPaused)
+                state = Text("已暂停", "Paused");
+            status.normal.textColor = !IsPaused && (exercise.Arrived || exercise.Moving) ? Accent : Gold;
             GUI.Label(new Rect(42f, 76f, 278f, 28f), state, status);
-            string reading = Text($"航速 {exercise.Speed:0.0} 米/秒", $"Speed {exercise.Speed:0.0} m/s");
+            float displayedSpeed = IsPaused ? 0f : exercise.Speed;
+            string reading = Text($"航速 {displayedSpeed:0.0} 米/秒", $"Speed {displayedSpeed:0.0} m/s");
             if (Outside)
                 reading += Text($"  ·  距圈 {exercise.DistanceToRing:0.0} 米", $"  ·  Ring {exercise.DistanceToRing:0.0} m");
             GUI.Label(new Rect(42f, 115f, 278f, 26f), reading, label);
+            int elapsed = Mathf.FloorToInt(exercise.ElapsedSeconds);
+            string time = $"{elapsed / 60:00}:{elapsed % 60:00}";
+            GUI.Label(new Rect(42f, 137f, 278f, 23f),
+                Text($"训练用时 {time}", $"Training time {time}"), label);
         }
 
         private void DrawDepthReadout(float width)
@@ -306,6 +360,8 @@ namespace BlueTheater.SubmarineTraining
                 state = Text("航标圈内 · 太浅，继续下潜", "At marker · Too shallow, dive");
             else if (exercise.IsAtMarker && exercise.IsTooDeep)
                 state = Text("航标圈内 · 太深，继续上浮", "At marker · Too deep, rise");
+            if (IsPaused && !exercise.Arrived)
+                state = Text("深度已暂停", "Depth paused");
 
             Color previous = label.normal.textColor;
             if (exercise.Arrived || inRange)
@@ -326,7 +382,7 @@ namespace BlueTheater.SubmarineTraining
             float top = height - 244f;
             DrawPanel(new Rect(left, top, panelWidth, 65f));
             bool wasEnabled = GUI.enabled;
-            GUI.enabled = wasEnabled && !exercise.Arrived;
+            GUI.enabled = wasEnabled && !IsPaused && !exercise.Arrived;
             GUI.Button(DepthButton(width, height, 0), Text("按住下潜  Q", "Hold to dive  Q"), depthButton);
             GUI.Button(DepthButton(width, height, 1), Text("按住上浮  E", "Hold to surface  E"), depthButton);
             GUI.enabled = wasEnabled;
@@ -413,7 +469,7 @@ namespace BlueTheater.SubmarineTraining
             DrawPanel(new Rect(left, top, panelWidth, 93f));
 
             bool wasEnabled = GUI.enabled;
-            GUI.enabled = wasEnabled && !exercise.Arrived;
+            GUI.enabled = wasEnabled && !IsPaused && !exercise.Arrived;
             GUI.Button(HelmButton(width, height, 0), Text("左转", "Turn left"), steeringButton);
             GUI.Button(HelmButton(width, height, 1), Text("右转", "Turn right"), steeringButton);
             if (GUI.Button(HelmButton(width, height, 2), Text("前进", "Forward"), forwardButton))

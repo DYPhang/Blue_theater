@@ -170,6 +170,72 @@ namespace BlueTheater.SubmarineTraining
             VerifyDepth(helm, exercise);
             VerifyMarkerDepth(helm, exercise);
             VerifyChartExercise(helm, exercise);
+            VerifyPauseExercise(helm, exercise);
+        }
+
+        private static void VerifyPauseExercise(NavigationHelm helm, NavigationCourse course)
+        {
+            helm.ResetExercise();
+            Vector3 origin = course.Boat.transform.position;
+            Require(!helm.IsPaused && Close(course.ElapsedSeconds, 0f), "The exercise starts unpaused at time zero");
+
+            course.SetDrive(DriveCommand.Forward);
+            helm.AdvanceSteering(1, 1, 0.3f, diveHeld: true);
+            helm.ToggleChart();
+            Vector3 beforePause = course.Boat.transform.position;
+            float heading = course.Heading;
+            float depth = course.Depth.CurrentDepth;
+            float elapsed = course.ElapsedSeconds;
+            Require(depth > 0f && heading > 0f && beforePause.z > origin.z && !course.Turning,
+                "The boat is moving, diving and continuously turning before pause");
+
+            helm.TogglePause();
+            helm.AdvanceSteering(-1, -1, 2f, surfaceHeld: true);
+            helm.AdvanceSteering(0, 0, 3f);
+            Require(helm.IsPaused && course.Boat.transform.position == beforePause
+                && Close(course.Heading, heading) && Close(course.Depth.CurrentDepth, depth)
+                && Close(course.ElapsedSeconds, elapsed) && course.Command == DriveCommand.Forward,
+                "Five paused seconds freeze the boat and clock without consuming helm commands");
+
+            helm.TogglePause();
+            helm.AdvanceSteering(0, 0, 1f);
+            Require(!helm.IsPaused && helm.ChartVisible && course.Command == DriveCommand.Forward
+                && Close(course.Boat.transform.position.z, beforePause.z + course.Boat.transform.forward.z * 3f),
+                "Resume retains the forward command and open chart");
+            Require(Close(course.Heading, heading) && Close(course.Depth.CurrentDepth, depth)
+                && course.Depth.MovementDirection == 0 && !course.Turning && Close(course.ElapsedSeconds, elapsed + 1f),
+                "Releasing the dive and turn while paused leaves no queued motion or elapsed time");
+
+            helm.ResetExercise();
+            helm.AdvanceSteering(1, 1, 0.1f);
+            helm.TogglePause();
+            helm.AdvanceSteering(0, 1, 5f);
+            helm.TogglePause();
+            helm.AdvanceSteering(0, 1, 0.1f);
+            Require(Close(course.Heading, 6f) && Close(course.RequestedHeading, 15f) && course.Turning,
+                "Steering held across pause keeps its original step and hold timer");
+            helm.AdvanceSteering(0, 1, 0.1f, diveHeld: true);
+            Require(Close(course.Heading, 9f) && !course.Turning && course.Depth.CurrentDepth > 0f,
+                "Continuing to hold the controls resumes both steering and diving");
+
+            helm.ToggleChart();
+            helm.ToggleView();
+            helm.TogglePause();
+            helm.ResetExercise();
+            Require(!helm.IsPaused && !helm.Outside && !helm.ChartVisible && !course.Arrived && !course.Moving
+                && !course.Turning && course.Boat.transform.position == origin && Close(course.Heading, 0f)
+                && Close(course.Depth.CurrentDepth, 0f) && Close(course.ElapsedSeconds, 0f),
+                "Restart from the paused exterior restores the original cabin and zeroes the course");
+
+            helm.AdvanceSteering(1, 0, 0.5f);
+            helm.AdvanceSteering(1, 0, 0.5f);
+            helm.AdvanceSteering(0, 0, 5f, diveHeld: true);
+            course.SetDrive(DriveCommand.Forward);
+            helm.AdvanceSteering(0, 0, 7f);
+            Require(course.Arrived && Close(course.Depth.CurrentDepth, 5f), "The restarted exercise still passes at five metres");
+            elapsed = course.ElapsedSeconds;
+            helm.AdvanceSteering(0, 0, 3f);
+            Require(Close(course.ElapsedSeconds, elapsed), "Training time stops after passing the marker");
         }
 
         private static void VerifyChartExercise(NavigationHelm helm, NavigationCourse course)

@@ -28,6 +28,7 @@ namespace BlueTheater.SubmarineTraining
         internal DriveCommand Command { get; private set; }
         internal bool Moving => Command != DriveCommand.Stop;
         internal bool Arrived { get; private set; }
+        internal float ElapsedSeconds { get; private set; }
         internal float TurnStep => turnStep;
         internal float Speed => Moving ? boat.ForwardSpeed : 0f;
         internal float Heading => boat.transform.eulerAngles.y;
@@ -75,6 +76,7 @@ namespace BlueTheater.SubmarineTraining
             if (Arrived || seconds <= 0f)
                 return;
 
+            ElapsedSeconds += seconds;
             Depth.Advance(seconds, diveHeld, surfaceHeld);
             if (IsAtMarker && HasPassingDepth)
             {
@@ -155,6 +157,7 @@ namespace BlueTheater.SubmarineTraining
         {
             Command = DriveCommand.Stop;
             Arrived = false;
+            ElapsedSeconds = 0f;
             turnRemaining = 0f;
             boat.ResetPosition();
             Depth.ResetDepth();
