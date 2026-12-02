@@ -32,15 +32,19 @@ namespace BlueTheater.SubmarineTraining
         private int mouseDepth;
         private int lastHeldTurn;
         private float heldTurnSeconds;
+        private bool chartOpen;
 
         internal bool Outside { get; private set; }
         internal Camera CabinView => cabinView;
         internal Camera OutsideView => outsideView;
         internal Transform DepthReference => depthReference;
         internal bool RunInRealTime { get; set; } = true;
+        internal NavigationChart Chart { get; private set; }
+        internal bool ChartVisible => chartOpen && !Outside;
 
         private void Start()
         {
+            Chart = new NavigationChart(exercise.Boat.transform.position);
             SetView(false);
             FollowBoat();
             Debug.Log("[Navigation] Ready at the helm.");
@@ -56,6 +60,8 @@ namespace BlueTheater.SubmarineTraining
 
             if (Input.GetKeyDown(KeyCode.Tab))
                 ToggleView();
+            if (!Outside && Input.GetKeyDown(KeyCode.M))
+                ToggleChart();
 
             ReadHelmKeys();
 
@@ -161,9 +167,16 @@ namespace BlueTheater.SubmarineTraining
             Debug.Log(Outside ? "[Navigation] Outside view." : "[Navigation] Cabin view.");
         }
 
+        internal void ToggleChart()
+        {
+            chartOpen = !chartOpen;
+            Debug.Log(chartOpen ? "[Chart] Open." : "[Chart] Closed.");
+        }
+
         internal void ResetExercise()
         {
             exercise.ResetCourse();
+            chartOpen = false;
             ClearHeldControls();
             SetView(false);
             FollowBoat();
@@ -222,6 +235,12 @@ namespace BlueTheater.SubmarineTraining
                 DrawNavigationInstrument(width, height);
                 DrawDepthControls(width, height);
                 DrawControls(width, height);
+                if (ChartVisible)
+                {
+                    Rect panel = new Rect(width - 252f, 178f, 228f, 254f);
+                    DrawPanel(panel);
+                    Chart.Draw(panel, exercise, centerLabel, Text("↑ 北", "↑ N"));
+                }
             }
             else
                 DrawDepthReferenceLabels(scale, width, height);
@@ -233,7 +252,8 @@ namespace BlueTheater.SubmarineTraining
             GUI.Label(new Rect(footerLeft, footerTop + 1f, footerWidth, 28f),
                 Text("W / ↑ 前进     S / ↓ 倒车     A / ← 左转     D / → 右转     空格 停止",
                     "W / ↑ Forward     S / ↓ Reverse     A / ← Left     D / → Right     Space Stop"), centerLabel);
-            string hint = Outside ? Text("Tab  返回舱内", "Tab  Return to helm") : Text("Tab  舱外查看", "Tab  Outside view");
+            string hint = Outside ? Text("Tab  返回舱内", "Tab  Return to helm")
+                : Text("Tab  舱外查看    M 海图", "Tab  Outside view    M Chart");
             GUI.Label(new Rect(footerLeft, footerTop + 27f, footerWidth, 28f),
                 hint + Text("    R 重来    按住 Q 下潜 / E 上浮", "    R Restart    Hold Q to dive / E to surface"), centerLabel);
 
@@ -497,6 +517,7 @@ namespace BlueTheater.SubmarineTraining
 
         private void OnDestroy()
         {
+            Chart?.ReleaseSymbols();
             if (interfaceFont != null)
                 Destroy(interfaceFont);
 

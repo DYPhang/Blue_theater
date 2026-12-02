@@ -19,7 +19,7 @@ namespace BlueTheater.SubmarineTraining
         [SerializeField, Range(0f, SubmarineDepth.DiveDepth)] private float targetDepth = 5f;
         [SerializeField, Range(0f, SubmarineDepth.DiveDepth)] private float depthTolerance = 1f;
 
-        private const float GoalRadius = 3f;
+        internal const float GoalRadius = 3f;
         private Material startingMaterial;
         private float turnRemaining;
 

@@ -169,6 +169,69 @@ namespace BlueTheater.SubmarineTraining
             VerifyHeldSteering(helm, exercise, origin);
             VerifyDepth(helm, exercise);
             VerifyMarkerDepth(helm, exercise);
+            VerifyChartExercise(helm, exercise);
+        }
+
+        private static void VerifyChartExercise(NavigationHelm helm, NavigationCourse course)
+        {
+            helm.ResetExercise();
+            Require(!helm.ChartVisible, "The chart starts closed");
+            helm.ToggleChart();
+            Require(helm.ChartVisible, "Opening the chart exposes the cabin overlay");
+
+            var plot = new Rect(14f, 42f, 200f, 198f);
+            Vector3 origin = course.Boat.transform.position;
+            Vector3 marker = course.TargetPosition;
+            NavigationChart.Projection initial = helm.Chart.Project(plot, origin, marker);
+            Vector2 boatOnChart = initial.ToScreen(origin);
+            Vector2 markerOnChart = initial.ToScreen(marker);
+            Require(markerOnChart.x > boatOnChart.x && markerOnChart.y < boatOnChart.y,
+                "The marker starts northeast of the boat and north projects upward");
+
+            course.SetDrive(DriveCommand.Forward);
+            course.Advance(3f);
+            course.SetDrive(DriveCommand.Stop);
+            Vector3 offCourse = course.Boat.transform.position;
+            NavigationChart.Projection deviated = helm.Chart.Project(plot, offCourse, marker);
+            Vector2 advanced = deviated.ToScreen(offCourse);
+            Require(helm.ChartVisible && Close(course.Heading, 0f) && Close(advanced.x, boatOnChart.x)
+                && Close(boatOnChart.y - advanced.y, 9f * initial.PixelsPerMetre)
+                && deviated.ToScreen(marker) == markerOnChart,
+                "Three seconds of intentional northward travel moves the boat arrow nine metres while the marker stays fixed");
+
+            helm.AdvanceSteering(0, 0, 5f, diveHeld: true);
+            Vector3 submerged = course.Boat.transform.position;
+            Require(Close(course.Depth.CurrentDepth, 5f) && deviated.ToScreen(submerged) == advanced,
+                "Diving in place keeps the same two-dimensional chart position");
+
+            helm.ToggleView();
+            Require(!helm.ChartVisible && helm.Outside, "The chart hides with the cabin when looking outside");
+            helm.ToggleView();
+            Require(helm.ChartVisible && !helm.Outside, "Returning to the cabin restores the open chart");
+            helm.ToggleChart();
+            Require(!helm.ChartVisible && Close(course.Depth.CurrentDepth, 5f), "Closing the chart preserves the boat's depth");
+            helm.ToggleChart();
+
+            for (int turn = 0; turn < 3; turn++)
+                course.RequestTurn(1);
+            course.Advance(1.5f);
+            Vector2 heading = deviated.ToScreen(submerged + course.Boat.transform.forward) - advanced;
+            Require(Close(course.Heading, 45f) && heading.x > 0f && heading.y < 0f
+                && Vector2.Dot(heading.normalized, (markerOnChart - advanced).normalized) > 0.99f,
+                "A 45-degree course points the boat northeast toward the plotted marker");
+            course.SetDrive(DriveCommand.Forward);
+            course.Advance(7f);
+            Require(helm.ChartVisible && course.Arrived && !course.Moving && Close(course.Depth.CurrentDepth, 5f),
+                "The corrected course completes the five-metre marker run with the chart open");
+            helm.ResetExercise();
+            Require(!helm.ChartVisible && course.Boat.transform.position == origin,
+                "Restart closes the chart and restores the starting position");
+
+            Vector3 far = origin + new Vector3(200f, 0f, -100f);
+            NavigationChart.Projection expanded = helm.Chart.Project(plot, far, marker);
+            Require(expanded.PixelsPerMetre < initial.PixelsPerMetre
+                && plot.Contains(expanded.ToScreen(far)) && plot.Contains(expanded.ToScreen(marker)),
+                "The chart fits both symbols when the boat sails far from the marker");
         }
 
         private static void VerifyDepth(NavigationHelm helm, NavigationCourse course)
