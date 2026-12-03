@@ -2,6 +2,15 @@ using UnityEngine;
 
 namespace BlueTheater.SubmarineTraining
 {
+    internal enum EvacuationStage
+    {
+        FirstReport,
+        CheckContact,
+        RecoverContact,
+        ReachMarker,
+        Complete
+    }
+
     public sealed class NavigationCourse : MonoBehaviour
     {
         internal enum TelegraphOrder
@@ -16,6 +25,7 @@ namespace BlueTheater.SubmarineTraining
         [SerializeField] private SubmarineMotor boat;
         [SerializeField] private LineRenderer targetRing;
         [SerializeField] private Material arrivalMaterial;
+        [SerializeField] private bool requireContactRecovery;
         [SerializeField, Range(1f, 45f)] private float turnStep = 15f;
         [SerializeField, Min(1f)] private float turnRate = 30f;
         [SerializeField, Range(1f, 15f)] private float precisionTurnStep = 5f;
@@ -37,6 +47,10 @@ namespace BlueTheater.SubmarineTraining
         internal TelegraphOrder Order { get; private set; }
         internal bool Moving => Speed != 0f;
         internal bool Arrived { get; private set; }
+        internal bool EvacuationEnabled => requireContactRecovery;
+        internal EvacuationStage MissionStage { get; private set; }
+        internal bool MarkerAvailable => !EvacuationEnabled
+            || MissionStage == EvacuationStage.ReachMarker || MissionStage == EvacuationStage.Complete;
         internal float ElapsedSeconds { get; private set; }
         internal bool PrecisionSteering { get; private set; }
         internal float TurnStep => PrecisionSteering ? precisionTurnStep : turnStep;
@@ -97,7 +111,7 @@ namespace BlueTheater.SubmarineTraining
 
             ElapsedSeconds += seconds;
             Depth.Advance(seconds, diveHeld, surfaceHeld);
-            if (IsAtMarker && HasPassingDepth)
+            if (MarkerAvailable && IsAtMarker && HasPassingDepth)
             {
                 Complete();
                 return;
@@ -154,7 +168,7 @@ namespace BlueTheater.SubmarineTraining
             }
             Vector3 before = boat.transform.position;
             boat.Advance(distance, turn);
-            if (HasPassingDepth && TryFindArrival(before, boat.transform.position, out float fraction))
+            if (MarkerAvailable && HasPassingDepth && TryFindArrival(before, boat.transform.position, out float fraction))
             {
                 boat.transform.position = Vector3.Lerp(before, boat.transform.position, fraction);
                 if (turn != 0f)
@@ -170,8 +184,24 @@ namespace BlueTheater.SubmarineTraining
             Speed = 0f;
             Depth.Stop();
             Arrived = true;
+            if (EvacuationEnabled)
+                MissionStage = EvacuationStage.Complete;
             targetRing.sharedMaterial = arrivalMaterial;
             Debug.Log($"[Navigation] Passed the depth marker at {Depth.CurrentDepth:0.00} m and stopped.");
+        }
+
+        internal void RecordObservation(ObservationOutcome outcome)
+        {
+            if (!EvacuationEnabled)
+                return;
+
+            MissionStage = (MissionStage, outcome) switch
+            {
+                (EvacuationStage.FirstReport, ObservationOutcome.ReportReceived) => EvacuationStage.CheckContact,
+                (EvacuationStage.CheckContact, ObservationOutcome.NoNewReport) => EvacuationStage.RecoverContact,
+                (EvacuationStage.RecoverContact, ObservationOutcome.ContactRestored) => EvacuationStage.ReachMarker,
+                _ => MissionStage
+            };
         }
 
         internal void ShiftTelegraph(int step)
@@ -209,6 +239,7 @@ namespace BlueTheater.SubmarineTraining
             Order = TelegraphOrder.Stop;
             Speed = 0f;
             Arrived = false;
+            MissionStage = EvacuationStage.FirstReport;
             ElapsedSeconds = 0f;
             turnRemaining = 0f;
             PrecisionSteering = false;

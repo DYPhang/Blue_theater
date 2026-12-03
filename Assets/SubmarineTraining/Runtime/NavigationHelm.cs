@@ -204,6 +204,7 @@ namespace BlueTheater.SubmarineTraining
                 return ObservationOutcome.NoAttempt;
 
             ObservationOutcome outcome = Observation.RequestReport(exercise.ElapsedSeconds, exercise.Boat.transform.position);
+            exercise.RecordObservation(outcome);
             if (outcome == ObservationOutcome.ContactRestored)
                 RecoveryStoppingDistance = exercise.StoppingDistance;
             if (outcome != ObservationOutcome.NoAttempt)
@@ -286,6 +287,8 @@ namespace BlueTheater.SubmarineTraining
 
             DrawStatus();
             DrawDepthReadout(width);
+            if (exercise.EvacuationEnabled)
+                DrawEvacuationObjective();
             if (!Outside)
             {
                 DrawNavigationInstrument(width, height);
@@ -293,7 +296,8 @@ namespace BlueTheater.SubmarineTraining
                 DrawControls(width, height);
                 if (ChartVisible)
                 {
-                    DrawRecoveryReadout();
+                    if (!exercise.EvacuationEnabled)
+                        DrawRecoveryReadout();
                     DrawChart(width);
                 }
             }
@@ -411,6 +415,38 @@ namespace BlueTheater.SubmarineTraining
                     Text("取到首份报告后，等一次失联", "Get a report, then lose contact"), label);
         }
 
+        private void DrawEvacuationObjective()
+        {
+            DrawPanel(new Rect(24f, 178f, 263f, 100f));
+            string depthBand = $"{exercise.MinimumPassDepth:0.#}～{exercise.MaximumPassDepth:0.#}";
+            (string title, string action, string detail) = exercise.MissionStage switch
+            {
+                EvacuationStage.FirstReport => (
+                    Text("获取首份报告", "Get the first report"),
+                    Text("舱内按 M 开图，再按 F", "At the helm, press M, then F"),
+                    Text("跟踪目标，再从金色航标撤离", "Track, then exit at the gold ring")),
+                EvacuationStage.CheckContact => (
+                    Text("检查接触是否丢失", "Check for lost contact"),
+                    Text("可在起点等到 00:20 再按 F", "Wait at start to 00:20, then F"),
+                    Text("留意「未取得新报告」", "Look for “No new report”")),
+                EvacuationStage.RecoverContact => (
+                    Text("重新找到目标", "Recover contact"),
+                    Text("参考旧蓝圈，向前搜索", "Use the last blue ring"),
+                    Text("可以加一档，按 F 再观测", "Change speed and request again")),
+                EvacuationStage.ReachMarker => (
+                    Text("前往撤离航标", "Head to the exit"),
+                    Text($"以 {depthBand} 米深度通过金圈", $"Pass the gold ring at {depthBand} m"),
+                    Text("接近时可慢进，按 T 微调", "Use slow ahead and T to line up")),
+                _ => (
+                    Text("撤离完成", "Evacuation complete"),
+                    Text($"通过深度 {exercise.Depth.CurrentDepth:0.0} 米", $"Exit depth {exercise.Depth.CurrentDepth:0.0} m"),
+                    Text("按 R 重开本关", "Press R to replay"))
+            };
+            GUI.Label(new Rect(42f, 184f, 229f, 34f), title, status);
+            GUI.Label(new Rect(42f, 219f, 229f, 22f), action, label);
+            GUI.Label(new Rect(42f, 242f, 229f, 22f), detail, label);
+        }
+
         private void DrawStatus()
         {
             DrawPanel(new Rect(24f, 22f, 310f, 142f));
@@ -421,7 +457,9 @@ namespace BlueTheater.SubmarineTraining
             if (IsPaused)
                 state = Text("已暂停", "Paused");
             else if (exercise.Arrived)
-                state = Text("训练完成 · 已停车", "Training complete · Stopped");
+                state = exercise.EvacuationEnabled
+                    ? Text("任务完成 · 已停车", "Mission complete · Stopped")
+                    : Text("训练完成 · 已停车", "Training complete · Stopped");
             else if (!exercise.Moving)
                 state = Text("已停止", "Stopped");
             else if (exercise.Order == TelegraphOrder.Stop)
@@ -473,6 +511,8 @@ namespace BlueTheater.SubmarineTraining
             bool inRange = !exercise.IsTooShallow && !exercise.IsTooDeep;
             if (exercise.Arrived)
                 state = Text("航标已通过", "Marker passed");
+            else if (exercise.IsAtMarker && !exercise.MarkerAvailable)
+                state = Text("航标圈内 · 须先重获接触", "At marker · Recover contact first");
             else if (exercise.IsAtMarker && exercise.IsTooShallow)
                 state = Text("航标圈内 · 太浅，继续下潜", "At marker · Too shallow, dive");
             else if (exercise.IsAtMarker && exercise.IsTooDeep)
@@ -575,7 +615,11 @@ namespace BlueTheater.SubmarineTraining
         private string Guidance(float offset)
         {
             if (exercise.Arrived)
-                return Text("已按要求通过航标，按 R 重来", "Depth marker passed. Press R to restart.");
+                return exercise.EvacuationEnabled
+                    ? Text("已从撤离航标离开，按 R 重来", "Evacuated through the marker. Press R to replay.")
+                    : Text("已按要求通过航标，按 R 重来", "Depth marker passed. Press R to restart.");
+            if (exercise.IsAtMarker && !exercise.MarkerAvailable)
+                return Text("先找回接触，再以规定深度通过航标", "Recover contact before using the exit.");
             if (exercise.IsAtMarker)
                 return Text("可按空格停车，再调整深度", "Press Space to stop and adjust depth.");
 

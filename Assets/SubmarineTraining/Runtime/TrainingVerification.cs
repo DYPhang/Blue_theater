@@ -19,19 +19,32 @@ namespace BlueTheater.SubmarineTraining
         private IEnumerator Start()
         {
             yield return null;
+            if (!RunChecks(VerifyCourse))
+                yield break;
+
+            DontDestroyOnLoad(gameObject);
+            yield return SceneManager.LoadSceneAsync("SubmarineEvacuation");
+            yield return null;
+            if (!RunChecks(VerifyEvacuationMission))
+                yield break;
+
+            Debug.Log("[Navigation check] ALL PASSED");
+            Application.Quit(0);
+        }
+
+        private static bool RunChecks(Action verify)
+        {
             try
             {
-                VerifyCourse();
+                verify();
+                return true;
             }
             catch (Exception exception)
             {
                 Debug.LogException(exception);
                 Application.Quit(1);
-                yield break;
+                return false;
             }
-
-            Debug.Log("[Navigation check] ALL PASSED");
-            Application.Quit(0);
         }
 
         private static void VerifyCourse()
@@ -39,7 +52,9 @@ namespace BlueTheater.SubmarineTraining
             var helm = FindAnyObjectByType<NavigationHelm>();
             var exercise = FindAnyObjectByType<NavigationCourse>();
             Require(helm != null && exercise != null && SceneManager.GetActiveScene().name == "SubmarineTraining",
-                "Player opens the formal submarine training scene");
+                "Player opens the submarine training scene");
+            Require(!exercise.EvacuationEnabled && exercise.MarkerAvailable,
+                "The training scene can use the marker without a contact report");
             helm.RunInRealTime = false;
             Vector3 origin = exercise.Boat.transform.position;
             Require(!helm.Outside && helm.CabinView.isActiveAndEnabled && !helm.OutsideView.isActiveAndEnabled, "Only the cabin camera is active on launch");
@@ -179,6 +194,94 @@ namespace BlueTheater.SubmarineTraining
             VerifyRecoveryExercise(helm, exercise);
             VerifyContactRunComparison(helm, exercise);
             VerifyFineSteering(helm, exercise, origin);
+            Require(Application.CanStreamedLevelBeLoaded("SubmarineEvacuation"),
+                "The verification build contains the separate evacuation scene");
+        }
+
+        private static void VerifyEvacuationMission()
+        {
+            var helm = FindAnyObjectByType<NavigationHelm>();
+            var course = FindAnyObjectByType<NavigationCourse>();
+            Require(helm != null && course != null && SceneManager.GetActiveScene().name == "SubmarineEvacuation"
+                && course.EvacuationEnabled && course.MissionStage == EvacuationStage.FirstReport,
+                "The separate evacuation scene starts with the first report objective");
+            helm.RunInRealTime = false;
+            helm.ResetExercise();
+            course.Boat.TurnBy(30f);
+            helm.AdvanceSteering(0, 0, 5f, diveHeld: true);
+            course.SetTelegraphOrder(TelegraphOrder.Cruise);
+            helm.AdvanceSteering(0, 0, 8f);
+            Require(!course.MarkerAvailable && course.IsAtMarker && Close(course.Depth.CurrentDepth, 5f) && !course.Arrived,
+                "Crossing the marker at five metres does not finish the mission before recovering contact");
+            helm.AdvanceSteering(0, 0, 3f);
+            Require(!course.IsAtMarker && !course.Arrived && course.Moving && course.MissionStage == EvacuationStage.FirstReport,
+                "A premature crossing leaves the player free to sail away and collect a report");
+            helm.ResetExercise();
+            helm.ToggleChart();
+            helm.AdvanceSteering(0, 0, 20f);
+            Require(helm.RequestObservation() == ObservationOutcome.NoNewReport
+                && course.MissionStage == EvacuationStage.FirstReport && !course.MarkerAvailable,
+                "A failed request without a prior report does not skip the first objective");
+
+            helm.ResetExercise();
+            helm.ToggleChart();
+            helm.AdvanceSteering(0, 0, 2f);
+            Require(helm.RequestObservation() == ObservationOutcome.ReportReceived
+                && course.MissionStage == EvacuationStage.CheckContact && !course.MarkerAvailable,
+                "The first report advances the objective to checking for lost contact");
+            helm.AdvanceSteering(0, 0, 3f);
+            Require(helm.RequestObservation() == ObservationOutcome.ReportReceived
+                && course.MissionStage == EvacuationStage.CheckContact,
+                "Another successful observation without loss does not unlock the marker");
+            helm.AdvanceSteering(0, 0, 15f);
+            Require(course.MissionStage == EvacuationStage.CheckContact && helm.Observation.ReportAt(course.ElapsedSeconds).Value.Expired,
+                "An old report alone is not a confirmed loss of contact");
+            Require(helm.RequestObservation() == ObservationOutcome.NoNewReport
+                && course.MissionStage == EvacuationStage.RecoverContact && !course.MarkerAvailable,
+                "An out-of-range request after a report starts the recovery objective");
+            helm.TogglePause();
+            helm.AdvanceSteering(0, 0, 10f);
+            Require(helm.RequestObservation() == ObservationOutcome.NoAttempt && Close(course.ElapsedSeconds, 20f)
+                && course.MissionStage == EvacuationStage.RecoverContact,
+                "Pause freezes the mission clock and prevents observation from moving the objective forward");
+            helm.TogglePause();
+            course.SetTelegraphOrder(TelegraphOrder.Slow);
+            helm.AdvanceSteering(0, 0, 3f);
+            Require(helm.RequestObservation() == ObservationOutcome.NoNewReport
+                && course.MissionStage == EvacuationStage.RecoverContact, "The player can retry after a failed search");
+            course.ShiftTelegraph(1);
+            helm.AdvanceSteering(0, 0, 6f);
+            Require(helm.RequestObservation() == ObservationOutcome.ContactRestored && course.MarkerAvailable
+                && course.MissionStage == EvacuationStage.ReachMarker && !course.Arrived,
+                "Sailing back into range and requesting a report unlocks evacuation");
+            course.SetTelegraphOrder(TelegraphOrder.Stop);
+            helm.AdvanceSteering(0, 0, 2f);
+            for (int step = 0; step < 7; step++)
+                course.RequestTurn(1);
+            helm.AdvanceSteering(0, 0, 3.5f);
+            course.SetTelegraphOrder(TelegraphOrder.Slow);
+            helm.AdvanceSteering(0, 0, 11f);
+            Require(course.IsAtMarker && course.IsTooShallow && !course.Arrived
+                && course.MissionStage == EvacuationStage.ReachMarker,
+                "The exit remains available after the recovery report ages, but the surface crossing cannot finish");
+            course.SetTelegraphOrder(TelegraphOrder.Stop);
+            helm.AdvanceSteering(0, 0, 1f);
+            helm.AdvanceSteering(0, 0, 3f, diveHeld: true);
+            Require(!course.Arrived && course.IsAtMarker && Close(course.Depth.CurrentDepth, 3f),
+                "The player can stop inside the marker and adjust depth without failing the mission");
+            helm.AdvanceSteering(0, 0, 1f, diveHeld: true);
+            Require(course.Arrived && course.MissionStage == EvacuationStage.Complete
+                && Close(course.Depth.CurrentDepth, 4f) && !course.Moving,
+                "The mission completes at the inclusive four-metre threshold in the exit ring");
+            float finishedAt = course.ElapsedSeconds;
+            helm.AdvanceSteering(0, 0, 5f, surfaceHeld: true);
+            Require(helm.RequestObservation() == ObservationOutcome.NoAttempt && Close(course.ElapsedSeconds, finishedAt)
+                && Close(course.Depth.CurrentDepth, 4f), "The completed mission holds its final time and depth");
+            helm.ResetExercise();
+            Require(course.EvacuationEnabled && course.MissionStage == EvacuationStage.FirstReport
+                && !course.MarkerAvailable && !course.Arrived && Close(course.ElapsedSeconds, 0f)
+                && !helm.ChartVisible && helm.Observation.ReportCount == 0,
+                "Restart resets the mission, relocks the exit and clears previous reports");
         }
 
         private static void VerifyFineSteering(NavigationHelm helm, NavigationCourse course, Vector3 origin)

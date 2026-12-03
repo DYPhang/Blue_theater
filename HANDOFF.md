@@ -4,7 +4,7 @@
 
 ## 当前任务
 
-用户试玩后确认转向精调顺手，明确要求「先归并」。本轮已将标准与精细转向、驾驶台按钮和 `T` 键切换归并至正式训练，重建并验证 Windows 试玩版。下一阶段建议做独立小任务「找回接触，按深度撤离」，待用户确认开工。Git 提交由用户处理。
+用户已试玩「找回接触，按深度撤离」并明确要求归并。正式项目现有普通航标训练和独立撤离关，均已重建可双击的 Windows 版本。撤离关先取得报告，再通过一次失败请求确认失联，重新取得报告后，以 4～6 米深度从金色航标撤离。改动待用户提交。
 
 - [GDD v0.1 玩法草稿](<C:/Users/pengdingyi/Desktop/Blue_Theater_GDD.docx>)。保留单艇潜航、舱内仪表、海图和有限情报这条主线，提出「静默过海峡」「盲航寻黑匣」等任务。
 - [GDD v0.2 工程校准稿](<C:/Users/pengdingyi/Desktop/Blue_Theater_GDD (1).docx>)。可作设计参考。它写的逐日任务、键位裁定、配置类和技术选型都是提案。后续按用户明确提出的任务实施。
@@ -19,7 +19,7 @@
 - 正式版现已支持 `Esc` 暂停与继续，菜单内可重开本关。暂停冻结艇位、航向、深度和训练用时。继续恢复原前进或倒车指令，按恢复时的键盘状态处理持续升降和转向。重开回到舱内、水面、`000°` 和停车状态，海图关闭，计时从零开始。
 - [NavigationHelm](Assets/SubmarineTraining/Runtime/NavigationHelm.cs) 读取输入并绘制 IMGUI，[NavigationCourse](Assets/SubmarineTraining/Runtime/NavigationCourse.cs) 推进控制并判定到达，[SubmarineMotor](Assets/SubmarineTraining/Runtime/SubmarineMotor.cs) 执行平面运动，[SubmarineDepth](Assets/SubmarineTraining/Runtime/SubmarineDepth.cs) 管理深度，[NavigationChart](Assets/SubmarineTraining/Runtime/NavigationChart.cs) 投影海图。
 - [正式 Windows 试玩版](Builds/SubmarineTraining/BlueTheaterSubmarineTraining.exe) 与验证版在暂停归并时构建，零错误、零警告。资源检查覆盖 74 个文件，正式验证播放器退出码为 0，**80 项全部通过**。日志为 `Builds/SubmarineTrainingVerification/pause-merge-player.log`，命令见 [潜艇航行训练](docs/submarine-training.md#可重复执行的命令)。练习 6 的窗口版另实测了 Esc 和两个菜单按钮，长按及松开跨暂停的组合由验证播放器模拟。
-- 归并基线为正式 `main` 与 `origin/main` 的 `f73c12a`「202612032119」，包含练习 11。练习 9 与 10 基于 `da6a498`，练习 11 合并两者功能。转向精调复用 `f73c12a`，本轮待提交文件为 `NavigationCourse.cs`、`NavigationHelm.cs`、`TrainingVerification.cs`、`docs/submarine-training.md` 和本文件。
+- 本轮正式归并基线是 `main` 与 `origin/main` 的 `9a92fe8`「202612032156」，已提交转向精调。撤离关复制为新场景 `SubmarineEvacuation.unity` 并有独立 GUID，普通 `SubmarineTraining.unity` 继续使用原场景。待提交文件包括新场景及其 `.meta`、`NavigationCourse.cs`、`NavigationHelm.cs`、`TrainingVerification.cs`、`SubmarineTrainingBuild.cs`、正式试玩说明和本文件。
 - `D:\Blue Theater Exercises` 现有十一个独立练习工程。练习 5 在 `Blue Theater Chart Practice`，练习 6 在 `Blue Theater Pause Practice`，练习 7 在 [Blue Theater Contact Practice](<D:/Blue Theater Exercises/Blue Theater Contact Practice>)，练习 8 在 [Blue Theater Tracking Practice](<D:/Blue Theater Exercises/Blue Theater Tracking Practice>)，练习 9 在 [Blue Theater Recovery Practice](<D:/Blue Theater Exercises/Blue Theater Recovery Practice>)，练习 10 在 [Blue Theater Telegraph Practice](<D:/Blue Theater Exercises/Blue Theater Telegraph Practice>)，练习 11 在 [Blue Theater Contact Run Practice](<D:/Blue Theater Exercises/Blue Theater Contact Run Practice>)。四周计划和游戏全栈教材在 [12 月学习资料](<D:/Blue Theater Exercises/学习资料/2026年12月>)。
 - 练习 7 的 [Windows 试玩版](<D:/Blue Theater Exercises/Blue Theater Contact Practice/Builds/Windows/BlueTheaterContactPractice.exe>) 和 [操作说明](<D:/Blue Theater Exercises/Blue Theater Contact Practice/练习7操作说明.txt>) 已就绪。首次按 `M` 收到初始报告，第 5 秒报告过期、圈变淡并扩大，第 9 秒更新、圈移位并缩小。在 4～6 米深度穿过更新后的圈可完成观测。`Esc` 暂停时报告计时冻结，`R` 清空报告和完成状态。
 - 练习 7 把报告规则放在 `ObservationExercise.cs`，由 `NavigationHelm` 推进和重置，由 `NavigationChart` 投影。资源检查覆盖 76 个文件，两份 Windows 构建均为零错误、零警告。验证播放器退出码 0，**92 项全部通过**，其中 12 项为本练习新增。日志在练习工程的 `Builds/Verification/contact-player.log`。实际窗口核对了初始报告、过期效果、暂停冻结、继续后刷新和重开。驶入观测区的深度与位置判定由验证程序覆盖，完整航线待用户试玩。
@@ -37,10 +37,14 @@
 - [转向精调 Windows 试玩版](<D:/Blue Theater Exercises/Blue Theater Fine Steering Practice/Builds/Windows/BlueTheaterFineSteeringPractice.exe>) 和 [操作说明](<D:/Blue Theater Exercises/Blue Theater Fine Steering Practice/转向精调操作说明.txt>) 已就绪。标准模式短按 15°、持续 30°/秒，精细模式短按 5°、持续 12°/秒。按 `T` 或点航向仪下方模式按钮，`A/D`、左右方向键和鼠标转向按钮复用同一档。暂停冻结转向，切换舱内外保留档位，重开恢复标准档。
 - 转向精调改动集中在 `NavigationCourse.cs`、`NavigationHelm.cs`、`TrainingVerification.cs`。两份 Windows 构建零错误、零警告，资源检查覆盖 76 个文件，**150 项自动检查通过**，含 136 项原回归与 14 项专项。正式计划的 5 米深度过标已在验证播放器覆盖。实际窗口实测键盘和鼠标切档与点按，向北故意开偏后把艇头从 045° 修到 040°，航标偏差由 6° 降到 1°。日志在转向精调工程的 `Builds/Verification/fine-steering-*.log`。
 - 正式归并后，原 [Windows 试玩入口](Builds/SubmarineTraining/BlueTheaterSubmarineTraining.exe) 已重建，资源检查覆盖 76 个文件，试玩版和验证版均零错误、零警告，正式验证播放器退出码 0，**150 项全部通过**。实际窗口用 `T` 切到精细档，完成从 015° 到 020° 的修正，再点按钮切回标准档。正式操作见 [渐进转向与精调](docs/submarine-training.md#渐进转向与精调)。日志位于 `Builds/SubmarineTrainingVerification/fine-steering-merge-*.log`。
+- 撤离任务的 [Windows 试玩版](<D:/Blue Theater Exercises/Blue Theater Evacuation Practice/Builds/Windows/BlueTheaterEvacuationPractice.exe>) 和 [操作说明](<D:/Blue Theater Exercises/Blue Theater Evacuation Practice/找回接触与撤离操作说明.txt>) 已就绪。阶段由 `NavigationCourse` 根据真实观测结果推进。原代码的圆圈防穿越和深度判定都加了同一个撤离资格检查。独立场景开启 `requireContactRecovery`，其他场景默认关闭。驾驶台用 `NavigationHelm` 显示当前任务和所缺条件。
+- 撤离任务资源检查覆盖 76 个文件，零错误、零警告。两个 Windows 构建均零错误、零警告。验证播放器退出码 0，**166 项全部通过**，包含 150 项原回归和 16 项任务检查。Windows 窗口实测了开局、首份报告、确认失联、暂停、加档重获，并看见「前往撤离航标」。完整撤离、结算冻结和清除任务状态由验证播放器覆盖。日志在撤离练习的 `Builds/Verification/evacuation-*.log`。
+- 归并后用户可双击 [正式撤离关](Builds/SubmarineEvacuation/BlueTheaterEvacuation.exe) 或 [普通航标训练](Builds/SubmarineTraining/BlueTheaterSubmarineTraining.exe)。编辑器里分别使用 **Build Submarine Evacuation for Windows** 和 **Build Submarine Training for Windows**。操作见 [正式试玩说明](docs/submarine-training.md#找回接触按深度撤离)。
+- 正式归并的资源检查覆盖 78 个文件。两份正式 Windows 试玩版和一份验证版均零错误、零警告。**168 项运行检查全部通过**。验证版先启动普通训练，再实际加载独立撤离场景，检查真实场景开关、任务阶段、提前过标不成功、深度限制、过关冻结与清空。正式窗口核对了两个入口并验证了撤离关首次请求后的阶段提示。日志位于 `Builds/SubmarineTrainingVerification/evacuation-merge-*.log`。
 
 ## 待确认与方案风险
 
-- 当前没有构建或验证阻塞。用户认可升降慢档手感，但此前检查的正式源码与 D 盘练习目录没有单独的升降慢档版本。正式版继续使用 1 米/秒升降。若新任务要用慢档，先定位已试的版本或在新练习中设定候选速率并让用户验收。任务规则以用户确认的新需求为准。
+- 当前没有构建或验证阻塞。用户已验收独立撤离关。下一关改动范围、路线深度与距离待用户确定。正式升降依旧按住 `Q/E`、松手保持，默认每秒 1 米。用户认可升降慢档手感，但此前检查的正式源码与 D 盘练习目录没有单独的升降慢档版本。若后续要求加入慢档，先定位原版本或确认数值。
 - 训练用时由 `NavigationCourse.Advance` 按帧累加，车钟、观测和找回计时都按现有的仿真推进运行。离散仿真时钟、第二关和结算仍属于计划。GDD 写的 Git 故障及练习副本删除与实查结果不符。
 - v0.2 把车钟重构、深度扩到 40 米、情报与潜行规则排在相邻阶段。此次建议单独验证车钟和速度反馈，保持训练原尺度。这样能独立判断惯性对靠标、修正和观测位置的影响。
 - 现成深度控制接受小数。方案的 0～8、9～30、31～40 米之间存在 8.5、30.5 米之类的区间空档。未来先定义连续区间、上下界归属和浅区通行规则，再同步调整海底、仪表刻度和训练验证。文档里的固定深度与探测数值仅用于虚构原型的平衡讨论。
@@ -49,9 +53,9 @@
 
 ## 下一步
 
-1. 用户需要时，可在正式版原地复核两档，再以慢进通过 4～6 米深度航标。Git 提交由用户处理。
-2. 用户确认开工后，在独立练习实现「找回接触，按深度撤离」。提示从「取得首份报告」切到「失联后找回」，重获后提示「前往金色航标」。金圈的位置与 4～6 米深度共同判定完成。确认限速、时限或其他条件前，先让现有练习机制串成一趟可完成的流程。
-3. 验收任务提示能跟随实际结果、重获之前进入航标不会提前完成，以及暂停和重开正确处理阶段状态。若纳入升降慢档，曾建议候选值为 0.4 米/秒，实际使用值和所在工程待核实。
+1. 用户可从正式入口抽查撤离关和普通训练，随后提交本轮归并。
+2. 下一项建议做独立「两条撤离路线」。重获接触后，在海图选择近一些但深度窗口窄的航标，或绕远一些但深度窗口更宽的航标。先用现有海图、车钟、转向和深度做出选择。两条路线的长度和具体深度保留为测试参数，接受用户反馈后再定。
+3. 若批准开发，至少验证两条路线都能从同一重获位置抵达、选择与提示清晰、每条路线按自身深度判定、暂停和重开清空本轮状态。地形规则和复盘提示按后续需求安排。
 
 ## 踩过的坑
 
@@ -66,6 +70,8 @@
 - 本轮确认练习 8 的三个修改脚本仅包含主动观测与显示的差异。新增 `ObservationExercise.cs` 与其 `.meta` 配对迁移。两版共用场景和既有驾驶逻辑，正式构建要走仓库原有脚本并确认输出是 `BlueTheaterSubmarineTraining.exe`。
 - 练习 9 分开记录最近一次有效请求和最近一次成功报告。失败要推进请求冷却，旧报告时间和编号要继续使用。冷却中的按键和暂停时的请求没有执行，不能覆盖上一条结果。开局观测超时可以按 `R` 重来。第二步看左上角的训练用时，避免按现实时间计暂停。
 - 练习 11 的重获计时从上一份有效报告之后的首次失败开始。之后连续失败不能把计时归零。第一次就未找到目标时没有可重获的接触，之后成功仍是首份报告。预计滑停距离按同一减速率由实际速度计算，重获时保存快照。练习 9 原来的 7 秒匀速北向是 21 米，练习 11 从静止挂巡航 7 秒实际是 18 米，不能沿用旧位移断言。
+- 撤离任务区分报告过期和确认丢失。过期只更新海图显示，必须在已有报告后请求失败才开始寻找。重获后锁存撤离资格，后续旧报告过期不会取消。航标有「已在圈内」和「运动线段穿圈」两个成功入口，都必须检查阶段与深度。提前进圈或深度不合格时可以继续操艇，任务不会提前结束。
+- 正式撤离关和普通训练共用脚本但使用不同场景和构建入口。新场景的 `.meta` 使用新 GUID，独立场景开关只在撤离关启用。验证播放器实际切换场景，避免靠在同一场景里手动翻开关造成误判。场景地形目前各自序列化，若将来调整两边共有几何，再考虑提取共享资源。
 - 报告计时跟随训练时间。`OnGUI` 重绘与收起海图无权重置时间。练习 7 首次开图触发初始报告，练习 8 首次开图只显示请求按钮。重开清除报告、冷却和路线进度。海图缩放纳入圈的半径，扩大时画面可能缩放，应以海图上的其他符号作位置参照。练习 8 的海图只接收报告中的近似位置，切到舱外也不会暴露逻辑目标坐标。
 - 区分构建、自动回归和亲手试玩。播放器运行检查验证位置、深度、任务状态，窗口操作核对真实键盘与显示。练习 6 的初版菜单挡住航向仪，最终移到屏幕上方，方便暂停时对照各项数值。
 
