@@ -178,6 +178,78 @@ namespace BlueTheater.SubmarineTraining
             VerifyTelegraphExercise(helm, exercise, origin);
             VerifyRecoveryExercise(helm, exercise);
             VerifyContactRunComparison(helm, exercise);
+            VerifyFineSteering(helm, exercise, origin);
+        }
+
+        private static void VerifyFineSteering(NavigationHelm helm, NavigationCourse course, Vector3 origin)
+        {
+            helm.ResetExercise();
+            Require(!course.PrecisionSteering && Close(course.TurnStep, 15f), "Training starts in standard steering mode");
+            helm.AdvanceSteering(1, 0, 0.1f);
+            Require(Close(course.Heading, 3f) && Close(course.RequestedHeading, 15f),
+                "A standard tap still queues fifteen degrees at thirty degrees per second");
+            helm.TogglePrecisionSteering();
+            Require(course.PrecisionSteering && Close(course.TurnStep, 5f) && Close(course.RequestedHeading, 15f),
+                "Changing mode preserves a previously requested heading");
+            helm.AdvanceSteering(0, 0, 0.25f);
+            Require(Close(course.Heading, 6f) && Close(course.RequestedHeading, 15f),
+                "The retained heading is now approached at twelve degrees per second");
+            helm.AdvanceSteering(0, 0, 0.75f);
+            helm.AdvanceSteering(-1, 0, 0.5f);
+            Require(Close(course.Heading, 10f) && !course.Turning && course.Boat.transform.position == origin,
+                "A fine tap trims the heading by five degrees without position drift when stopped");
+
+            helm.ResetExercise();
+            helm.TogglePrecisionSteering();
+            helm.AdvanceSteering(-1, -1, 0.1f);
+            for (int step = 0; step < 19; ++step)
+                helm.AdvanceSteering(0, -1, 0.1f);
+            Require(Close(course.Heading, 336f) && !course.Turning, "Holding fine left continues beyond one step and wraps through north");
+            helm.TogglePrecisionSteering();
+            helm.AdvanceSteering(0, -1, 0.1f);
+            Require(Close(course.Heading, 333f) && !course.Turning,
+                "Switching during a hold changes the rate without queuing a new step");
+            helm.AdvanceSteering(0, 0, 0.5f);
+            Require(Close(course.Heading, 333f), "Releasing the steering control holds the achieved heading");
+
+            helm.TogglePrecisionSteering();
+            helm.AdvanceSteering(1, 0, 0.1f);
+            float beforePause = course.Heading;
+            float queued = course.RequestedHeading;
+            helm.TogglePause();
+            helm.TogglePrecisionSteering();
+            helm.AdvanceSteering(0, 0, 3f);
+            Require(course.PrecisionSteering && Close(course.Heading, beforePause) && Close(course.RequestedHeading, queued),
+                "Pause does not consume the fine turn or accept a mode change");
+            helm.TogglePause();
+            helm.AdvanceSteering(0, 0, 0.5f);
+            Require(Close(course.Heading, queued) && course.PrecisionSteering, "Resuming completes the queued fine step");
+            helm.ToggleView();
+            helm.TogglePrecisionSteering();
+            Require(course.PrecisionSteering, "Changing view leaves the cabin steering setting in effect");
+            helm.ResetExercise();
+            Require(!course.PrecisionSteering && !course.Turning && Close(course.Heading, 0f), "Restart restores standard steering and a clean heading");
+
+            course.SetTelegraphOrder(TelegraphOrder.Cruise);
+            course.Advance(2f);
+            course.SetTelegraphOrder(TelegraphOrder.Stop);
+            course.Advance(2f);
+            course.RequestTurn(1);
+            course.RequestTurn(1);
+            course.RequestTurn(1);
+            course.Advance(1.5f);
+            float coarseError = Mathf.Abs(course.TargetOffset);
+            helm.TogglePrecisionSteering();
+            course.RequestTurn(-1);
+            course.Advance(0.5f);
+            Require(Close(course.Heading, 40f) && coarseError > 5f && Mathf.Abs(course.TargetOffset) < 2f,
+                "A five-degree correction brings the bow closer to the marker than the standard steps");
+            helm.AdvanceSteering(0, 0, 5f, diveHeld: true);
+            course.SetTelegraphOrder(TelegraphOrder.Slow);
+            course.Advance(21f);
+            Require(course.Arrived && Close(course.Depth.CurrentDepth, 5f) && !course.Moving,
+                "Fine steering lines up a slow-speed pass through the existing depth marker");
+            helm.ResetExercise();
         }
 
         private static void VerifyTelegraphExercise(NavigationHelm helm, NavigationCourse course, Vector3 origin)

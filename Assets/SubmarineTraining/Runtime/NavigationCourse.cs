@@ -18,6 +18,8 @@ namespace BlueTheater.SubmarineTraining
         [SerializeField] private Material arrivalMaterial;
         [SerializeField, Range(1f, 45f)] private float turnStep = 15f;
         [SerializeField, Min(1f)] private float turnRate = 30f;
+        [SerializeField, Range(1f, 15f)] private float precisionTurnStep = 5f;
+        [SerializeField, Min(1f)] private float precisionTurnRate = 12f;
         [SerializeField, Range(0f, SubmarineDepth.DiveDepth)] private float targetDepth = 5f;
         [SerializeField, Range(0f, SubmarineDepth.DiveDepth)] private float depthTolerance = 1f;
         [SerializeField, Min(0f)] private float reverseSpeed = 1.5f;
@@ -36,7 +38,8 @@ namespace BlueTheater.SubmarineTraining
         internal bool Moving => Speed != 0f;
         internal bool Arrived { get; private set; }
         internal float ElapsedSeconds { get; private set; }
-        internal float TurnStep => turnStep;
+        internal bool PrecisionSteering { get; private set; }
+        internal float TurnStep => PrecisionSteering ? precisionTurnStep : turnStep;
         internal float Speed { get; private set; }
         internal float StoppingDistance => Speed * Speed / (2f * deceleration);
         internal float OrderedSpeed => Order switch
@@ -59,7 +62,7 @@ namespace BlueTheater.SubmarineTraining
 
         private bool HasPassingDepth => !IsTooShallow && !IsTooDeep;
 
-        private float TurnRate => Mathf.Max(turnRate, 1f);
+        private float TurnRate => Mathf.Max(PrecisionSteering ? precisionTurnRate : turnRate, 1f);
 
         internal float TargetHeading
         {
@@ -191,8 +194,14 @@ namespace BlueTheater.SubmarineTraining
             if (Arrived)
                 return;
 
-            turnRemaining += direction * turnStep;
+            turnRemaining += direction * TurnStep;
             Debug.Log($"[Navigation] Requested {(direction < 0 ? "left" : "right")} turn; target heading {RequestedHeading:0.0}.");
+        }
+
+        internal void TogglePrecisionSteering()
+        {
+            // Keep any queued heading when changing how quickly the boat turns toward it.
+            PrecisionSteering = !PrecisionSteering;
         }
 
         internal void ResetCourse()
@@ -202,6 +211,7 @@ namespace BlueTheater.SubmarineTraining
             Arrived = false;
             ElapsedSeconds = 0f;
             turnRemaining = 0f;
+            PrecisionSteering = false;
             boat.ResetPosition();
             Depth.ResetDepth();
             targetRing.sharedMaterial = startingMaterial;

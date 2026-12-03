@@ -29,6 +29,8 @@ namespace BlueTheater.SubmarineTraining
         private GUIStyle stopButton;
         private GUIStyle gearButton;
         private GUIStyle selectedGearButton;
+        private GUIStyle turnModeButton;
+        private GUIStyle precisionModeButton;
         private Texture2D[] buttonTextures;
         private int mouseTurn;
         private int mouseDepth;
@@ -80,6 +82,8 @@ namespace BlueTheater.SubmarineTraining
                 ToggleChart();
             if (Input.GetKeyDown(KeyCode.F))
                 RequestObservation();
+            if (Input.GetKeyDown(KeyCode.T))
+                TogglePrecisionSteering();
 
             ReadHelmKeys();
 
@@ -214,6 +218,12 @@ namespace BlueTheater.SubmarineTraining
             mouseTurn = 0;
             mouseDepth = 0;
             Debug.Log(IsPaused ? "[Navigation] Paused." : "[Navigation] Resumed.");
+        }
+
+        internal void TogglePrecisionSteering()
+        {
+            if (!IsPaused && !Outside && !exercise.Arrived)
+                exercise.TogglePrecisionSteering();
         }
 
         internal void ResetExercise()
@@ -547,7 +557,19 @@ namespace BlueTheater.SubmarineTraining
             GUI.Label(new Rect(left + panelWidth - 104f, top + 66f, 80f, 21f), Text("右", "Right"), centerLabel);
 
             string guidance = Guidance(offset);
-            GUI.Label(new Rect(left, top + 94f, panelWidth, 36f), guidance, centerLabel);
+            GUI.Label(new Rect(left, top + 85f, panelWidth, 27f), guidance, centerLabel);
+
+            string step = exercise.TurnStep.ToString("0.#");
+            bool precise = exercise.PrecisionSteering;
+            string mode = precise
+                ? Text($"精细转向 {step}°   T 切换", $"Fine turn {step}°   [T]")
+                : Text($"标准转向 {step}°   T 切换", $"Standard turn {step}°   [T]");
+            bool wasEnabled = GUI.enabled;
+            GUI.enabled = wasEnabled && !IsPaused && !exercise.Arrived;
+            if (GUI.Button(new Rect(center - 116f, top + 114f, 232f, 28f), mode,
+                precise ? precisionModeButton : turnModeButton))
+                TogglePrecisionSteering();
+            GUI.enabled = wasEnabled;
         }
 
         private string Guidance(float offset)
@@ -558,9 +580,9 @@ namespace BlueTheater.SubmarineTraining
                 return Text("可按空格停车，再调整深度", "Press Space to stop and adjust depth.");
 
             string direction = Text("航标在前方", "Marker ahead");
-            if (Mathf.Abs(offset) > exercise.TurnStep * 0.5f)
+            int angle = Mathf.RoundToInt(Mathf.Abs(offset));
+            if (angle > 0)
             {
-                int angle = Mathf.RoundToInt(Mathf.Abs(offset));
                 direction = offset < 0f ? Text($"航标在左 {angle}°", $"Marker {angle}° left")
                     : Text($"航标在右 {angle}°", $"Marker {angle}° right");
             }
@@ -646,6 +668,8 @@ namespace BlueTheater.SubmarineTraining
             stopButton = MakeButton(buttonTextures[4], buttonTextures[5]);
             gearButton = new GUIStyle(steeringButton) { fontSize = 17 };
             selectedGearButton = new GUIStyle(forwardButton) { fontSize = 17 };
+            turnModeButton = new GUIStyle(steeringButton) { fontSize = 17 };
+            precisionModeButton = new GUIStyle(forwardButton) { fontSize = 17 };
             stopButton.fontSize = 17;
             depthButton = MakeButton(buttonTextures[2], buttonTextures[3]);
             depthButton.fontSize = 20;

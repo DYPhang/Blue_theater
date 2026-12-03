@@ -4,7 +4,7 @@
 
 ## 当前任务
 
-用户要求把练习 11「加一档，找回接触」归并到正式项目。现已在正式训练场景整合五档车钟、惯性、观测失败和重获读数，正式 Windows 试玩版和验证版已重建。等待用户复核与提交。用户表示报告快过期时会加一档赶过去，后续可从这个选择出发设计短任务。
+用户试玩后确认转向精调顺手，明确要求「先归并」。本轮已将标准与精细转向、驾驶台按钮和 `T` 键切换归并至正式训练，重建并验证 Windows 试玩版。下一阶段建议做独立小任务「找回接触，按深度撤离」，待用户确认开工。Git 提交由用户处理。
 
 - [GDD v0.1 玩法草稿](<C:/Users/pengdingyi/Desktop/Blue_Theater_GDD.docx>)。保留单艇潜航、舱内仪表、海图和有限情报这条主线，提出「静默过海峡」「盲航寻黑匣」等任务。
 - [GDD v0.2 工程校准稿](<C:/Users/pengdingyi/Desktop/Blue_Theater_GDD (1).docx>)。可作设计参考。它写的逐日任务、键位裁定、配置类和技术选型都是提案。后续按用户明确提出的任务实施。
@@ -14,12 +14,12 @@
 ## 已完成与可复用内容
 
 - 正式工程在 `D:\Blue Theater`，Unity `6000.3.29f1`。单艇训练入口是 [SubmarineTraining.unity](Assets/Scenes/SubmarineTraining.unity)。旧原型入口是 [Main.unity](Assets/Scenes/Main.unity)。
-- 已实现五档车钟、渐进加减速、渐进转向、按住升降、松手保持深度、舱内外切换、航标通关和重置。水平方向用 XZ，Y 为高度，水面为 0，+Z 对应 000°。正式车钟目标速度是 **−1.5、0、1、3、5 米/秒**。升降共用 **1 米/秒**，深度 **0～10 米**。短按转向 **15°**，转向速率 **30°/秒**。转向倾向和升降速率目前仍通过 Inspector 调整。金色航标通过条件为进入半径 **3 米**的圈且深度在 **4～6 米**。
+- 已实现五档车钟、渐进加减速、渐进转向、按住升降、松手保持深度、舱内外切换、航标通关和重置。水平方向用 XZ，Y 为高度，水面为 0，+Z 对应 000°。正式车钟目标速度是 **−1.5、0、1、3、5 米/秒**。升降共用 **1 米/秒**，深度 **0～10 米**。转向现在有标准与精细两档，短按分别为 **15°/5°**，持续转向分别为 **30°/秒、12°/秒**。金色航标通过条件为进入半径 **3 米**的圈且深度在 **4～6 米**。
 - 正式版 `W/S` 加减一档，空格下达停车指令并逐渐滑停，鼠标可直接选档。 `A/D` 转向，`Q/E` 按住下潜和上浮。练习 5 的 `M` 键海图已归并并纳入 `5b622ca`。海图显示本艇、航标和北向，`Tab` 去舱外时隐藏，回舱后恢复，`R` 重来时关闭并清除报告和重获结果。
 - 正式版现已支持 `Esc` 暂停与继续，菜单内可重开本关。暂停冻结艇位、航向、深度和训练用时。继续恢复原前进或倒车指令，按恢复时的键盘状态处理持续升降和转向。重开回到舱内、水面、`000°` 和停车状态，海图关闭，计时从零开始。
 - [NavigationHelm](Assets/SubmarineTraining/Runtime/NavigationHelm.cs) 读取输入并绘制 IMGUI，[NavigationCourse](Assets/SubmarineTraining/Runtime/NavigationCourse.cs) 推进控制并判定到达，[SubmarineMotor](Assets/SubmarineTraining/Runtime/SubmarineMotor.cs) 执行平面运动，[SubmarineDepth](Assets/SubmarineTraining/Runtime/SubmarineDepth.cs) 管理深度，[NavigationChart](Assets/SubmarineTraining/Runtime/NavigationChart.cs) 投影海图。
 - [正式 Windows 试玩版](Builds/SubmarineTraining/BlueTheaterSubmarineTraining.exe) 与验证版在暂停归并时构建，零错误、零警告。资源检查覆盖 74 个文件，正式验证播放器退出码为 0，**80 项全部通过**。日志为 `Builds/SubmarineTrainingVerification/pause-merge-player.log`，命令见 [潜艇航行训练](docs/submarine-training.md#可重复执行的命令)。练习 6 的窗口版另实测了 Esc 和两个菜单按钮，长按及松开跨暂停的组合由验证播放器模拟。
-- 本次归并基线为 `main` 与 `origin/main` 的 `da6a498`「202612022147」。练习 9 和 10 都基于该提交，练习 11 合并两者的功能。正式工作区待提交文件为 `NavigationCourse.cs`、`NavigationHelm.cs`、`ObservationExercise.cs`、`TrainingVerification.cs`、`docs/submarine-training.md` 和本文件。
+- 归并基线为正式 `main` 与 `origin/main` 的 `f73c12a`「202612032119」，包含练习 11。练习 9 与 10 基于 `da6a498`，练习 11 合并两者功能。转向精调复用 `f73c12a`，本轮待提交文件为 `NavigationCourse.cs`、`NavigationHelm.cs`、`TrainingVerification.cs`、`docs/submarine-training.md` 和本文件。
 - `D:\Blue Theater Exercises` 现有十一个独立练习工程。练习 5 在 `Blue Theater Chart Practice`，练习 6 在 `Blue Theater Pause Practice`，练习 7 在 [Blue Theater Contact Practice](<D:/Blue Theater Exercises/Blue Theater Contact Practice>)，练习 8 在 [Blue Theater Tracking Practice](<D:/Blue Theater Exercises/Blue Theater Tracking Practice>)，练习 9 在 [Blue Theater Recovery Practice](<D:/Blue Theater Exercises/Blue Theater Recovery Practice>)，练习 10 在 [Blue Theater Telegraph Practice](<D:/Blue Theater Exercises/Blue Theater Telegraph Practice>)，练习 11 在 [Blue Theater Contact Run Practice](<D:/Blue Theater Exercises/Blue Theater Contact Run Practice>)。四周计划和游戏全栈教材在 [12 月学习资料](<D:/Blue Theater Exercises/学习资料/2026年12月>)。
 - 练习 7 的 [Windows 试玩版](<D:/Blue Theater Exercises/Blue Theater Contact Practice/Builds/Windows/BlueTheaterContactPractice.exe>) 和 [操作说明](<D:/Blue Theater Exercises/Blue Theater Contact Practice/练习7操作说明.txt>) 已就绪。首次按 `M` 收到初始报告，第 5 秒报告过期、圈变淡并扩大，第 9 秒更新、圈移位并缩小。在 4～6 米深度穿过更新后的圈可完成观测。`Esc` 暂停时报告计时冻结，`R` 清空报告和完成状态。
 - 练习 7 把报告规则放在 `ObservationExercise.cs`，由 `NavigationHelm` 推进和重置，由 `NavigationChart` 投影。资源检查覆盖 76 个文件，两份 Windows 构建均为零错误、零警告。验证播放器退出码 0，**92 项全部通过**，其中 12 项为本练习新增。日志在练习工程的 `Builds/Verification/contact-player.log`。实际窗口核对了初始报告、过期效果、暂停冻结、继续后刷新和重开。驶入观测区的深度与位置判定由验证程序覆盖，完整航线待用户试玩。
@@ -34,10 +34,13 @@
 - 练习 11 的 [Windows 试玩版](<D:/Blue Theater Exercises/Blue Theater Contact Run Practice/Builds/Windows/BlueTheaterContactRunPractice.exe>) 与 [操作说明](<D:/Blue Theater Exercises/Blue Theater Contact Run Practice/练习11操作说明.txt>) 已就绪。先取首份报告，起点约 20 秒时再请求并失联。保持向北慢进，第一次重试后比较两种选择。左侧显示即时预计滑停，从第一次有效失败起计时，重获时保存用时与当时预计滑停。
 - 练习 11 资源检查覆盖 76 个文件，两份 Windows 构建均零错误、零警告，**136 项自动检查全部通过**。同一路线、每隔 3 秒准时请求的自动验证中，慢进 15 秒重获并预计滑 0.25 米，第一次重试失败后加到巡航 9 秒重获并预计滑 2.25 米。窗口实测了加档路线、暂停、重获与停车后读数保留、重开清空。该次窗口操作从失败到重获约 9.7 秒。日志在练习 11 的 `Builds/Verification/contact-run-*.log`。
 - 正式归并后，原 [Windows 试玩入口](Builds/SubmarineTraining/BlueTheaterSubmarineTraining.exe) 已重建。资源检查覆盖 76 个文件，两份 Windows 构建均零错误、零警告，验证播放器退出码 0，**136 项全部通过**。正式窗口也实测了第一次观测、失联、暂停、加档重获、滑停与重开清空，手动加档路线约 9.7 秒重获。更新的 [操作说明](docs/submarine-training.md#对照慢进与巡航) 包含换档与航标走法。日志在 `Builds/SubmarineTrainingVerification/contact-run-merge-*.log`。
+- [转向精调 Windows 试玩版](<D:/Blue Theater Exercises/Blue Theater Fine Steering Practice/Builds/Windows/BlueTheaterFineSteeringPractice.exe>) 和 [操作说明](<D:/Blue Theater Exercises/Blue Theater Fine Steering Practice/转向精调操作说明.txt>) 已就绪。标准模式短按 15°、持续 30°/秒，精细模式短按 5°、持续 12°/秒。按 `T` 或点航向仪下方模式按钮，`A/D`、左右方向键和鼠标转向按钮复用同一档。暂停冻结转向，切换舱内外保留档位，重开恢复标准档。
+- 转向精调改动集中在 `NavigationCourse.cs`、`NavigationHelm.cs`、`TrainingVerification.cs`。两份 Windows 构建零错误、零警告，资源检查覆盖 76 个文件，**150 项自动检查通过**，含 136 项原回归与 14 项专项。正式计划的 5 米深度过标已在验证播放器覆盖。实际窗口实测键盘和鼠标切档与点按，向北故意开偏后把艇头从 045° 修到 040°，航标偏差由 6° 降到 1°。日志在转向精调工程的 `Builds/Verification/fine-steering-*.log`。
+- 正式归并后，原 [Windows 试玩入口](Builds/SubmarineTraining/BlueTheaterSubmarineTraining.exe) 已重建，资源检查覆盖 76 个文件，试玩版和验证版均零错误、零警告，正式验证播放器退出码 0，**150 项全部通过**。实际窗口用 `T` 切到精细档，完成从 015° 到 020° 的修正，再点按钮切回标准档。正式操作见 [渐进转向与精调](docs/submarine-training.md#渐进转向与精调)。日志位于 `Builds/SubmarineTrainingVerification/fine-steering-merge-*.log`。
 
 ## 待确认与方案风险
 
-- 当前没有构建或验证阻塞。待用户复核正式版的航标和重获流程。下一轮的驾驶台转向与升降多档、独立观测任务的目标和结束条件待确认。
+- 当前没有构建或验证阻塞。用户认可升降慢档手感，但此前检查的正式源码与 D 盘练习目录没有单独的升降慢档版本。正式版继续使用 1 米/秒升降。若新任务要用慢档，先定位已试的版本或在新练习中设定候选速率并让用户验收。任务规则以用户确认的新需求为准。
 - 训练用时由 `NavigationCourse.Advance` 按帧累加，车钟、观测和找回计时都按现有的仿真推进运行。离散仿真时钟、第二关和结算仍属于计划。GDD 写的 Git 故障及练习副本删除与实查结果不符。
 - v0.2 把车钟重构、深度扩到 40 米、情报与潜行规则排在相邻阶段。此次建议单独验证车钟和速度反馈，保持训练原尺度。这样能独立判断惯性对靠标、修正和观测位置的影响。
 - 现成深度控制接受小数。方案的 0～8、9～30、31～40 米之间存在 8.5、30.5 米之类的区间空档。未来先定义连续区间、上下界归属和浅区通行规则，再同步调整海底、仪表刻度和训练验证。文档里的固定深度与探测数值仅用于虚构原型的平衡讨论。
@@ -46,14 +49,15 @@
 
 ## 下一步
 
-1. 用户先在正式版复核一趟加档重获，再用慢进驶入原金色航标，保持 4～6 米深度。通过后由用户提交。
-2. 建议下一项独立练习 12「靠标精调」。先试驾驶台上的两档升降「标准 / 慢速」，保留按住 `Q/E` 和松手保持。先按标准档下到约 4 米，再切慢档对准 5 米，并以慢进过标。候选慢档 0.4 米/秒，待授权与试玩调整。
-3. 升降手感验证后，再试「精调 / 标准」转向，用同一场景测偏航后的最后几度修正。短按修正角度和持续转向速率各自调节，保留暂停、按住转向、松开保持和重开回归。驾驶调节完成后，再把按深度过标和观察组成小任务。
+1. 用户需要时，可在正式版原地复核两档，再以慢进通过 4～6 米深度航标。Git 提交由用户处理。
+2. 用户确认开工后，在独立练习实现「找回接触，按深度撤离」。提示从「取得首份报告」切到「失联后找回」，重获后提示「前往金色航标」。金圈的位置与 4～6 米深度共同判定完成。确认限速、时限或其他条件前，先让现有练习机制串成一趟可完成的流程。
+3. 验收任务提示能跟随实际结果、重获之前进入航标不会提前完成，以及暂停和重开正确处理阶段状态。若纳入升降慢档，曾建议候选值为 0.4 米/秒，实际使用值和所在工程待核实。
 
 ## 踩过的坑
 
 - 空格已有停车功能。把它分给另一项操作会破坏原训练和玩家习惯。将来需要主动探测时，GDD 提议的 F 可作为候选键。
 - 短按 A/D 每次设定相差 15° 的目标航向，长按约 0.25 秒进入连续转向。暂停和恢复时要检查按住计时与已排队的转向目标，防止重复触发一步或带着旧输入继续转。鼠标按钮也有自己的输入路径，需要与键盘一起验证。
+- 精调切换不改已排队的指令航向，也不清除按住计时。速率立即按新档执行，后续点按使用当前步长。航标偏差文字独立于档位显示，避免标准档把 6° 偏差标成正前方。长按松手的行为由自动验证覆盖，不把窗口短按测试描述成手动长按。
 - 当前 `NavigationHelm.Update` 使用 `Time.deltaTime`。暂停同时挡住驾驶输入和 IMGUI 驾驶按钮，菜单保留继续及重开。点击继续不应透传给同一位置上的驾驶按钮。鼠标长按状态进入或离开暂停时清除，键盘长按在恢复时重新读取。将来给观察标记加时效时，计时应接训练的推进路径。
 - 海图按水平位置计算。只升降时箭头应原地不动，北保持朝上。高航速越过航标圈由移动线段检查覆盖，未来调车钟和时间步长时要保留这项回归。
 - 正式版 `Moving` 已改为由实际速度判定。船头航向仍指船头，倒车只改变位移方向。车钟停车和关卡结果冻结分别处理，避免通关后继续滑行。旧验证中的固定秒数与匀速距离断言已按新速度模型调整，继续保留功能回归。
