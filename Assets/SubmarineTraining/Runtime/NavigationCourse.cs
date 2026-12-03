@@ -4,11 +4,13 @@ namespace BlueTheater.SubmarineTraining
 {
     public sealed class NavigationCourse : MonoBehaviour
     {
-        internal enum DriveCommand
+        internal enum TelegraphOrder
         {
-            Stop,
-            Forward,
-            Reverse
+            Reverse = -1,
+            Stop = 0,
+            Slow = 1,
+            Cruise = 2,
+            Full = 3
         }
 
         [SerializeField] private SubmarineMotor boat;
@@ -18,6 +20,11 @@ namespace BlueTheater.SubmarineTraining
         [SerializeField, Min(1f)] private float turnRate = 30f;
         [SerializeField, Range(0f, SubmarineDepth.DiveDepth)] private float targetDepth = 5f;
         [SerializeField, Range(0f, SubmarineDepth.DiveDepth)] private float depthTolerance = 1f;
+        [SerializeField, Min(0f)] private float reverseSpeed = 1.5f;
+        [SerializeField, Min(0f)] private float slowSpeed = 1f;
+        [SerializeField, Min(0f)] private float fullSpeed = 5f;
+        [SerializeField, Min(0.1f)] private float acceleration = 1.5f;
+        [SerializeField, Min(0.1f)] private float deceleration = 2f;
 
         internal const float GoalRadius = 3f;
         private Material startingMaterial;
@@ -25,12 +32,21 @@ namespace BlueTheater.SubmarineTraining
 
         internal SubmarineMotor Boat => boat;
         internal SubmarineDepth Depth { get; private set; }
-        internal DriveCommand Command { get; private set; }
-        internal bool Moving => Command != DriveCommand.Stop;
+        internal TelegraphOrder Order { get; private set; }
+        internal bool Moving => Speed != 0f;
         internal bool Arrived { get; private set; }
         internal float ElapsedSeconds { get; private set; }
         internal float TurnStep => turnStep;
-        internal float Speed => Moving ? boat.ForwardSpeed : 0f;
+        internal float Speed { get; private set; }
+        internal float StoppingDistance => Speed * Speed / (2f * deceleration);
+        internal float OrderedSpeed => Order switch
+        {
+            TelegraphOrder.Reverse => -reverseSpeed,
+            TelegraphOrder.Slow => slowSpeed,
+            TelegraphOrder.Cruise => boat.ForwardSpeed,
+            TelegraphOrder.Full => fullSpeed,
+            _ => 0f
+        };
         internal float Heading => boat.transform.eulerAngles.y;
         internal bool Turning => turnRemaining != 0f;
         internal float RequestedHeading => Mathf.Repeat(Heading + turnRemaining, 360f);
@@ -101,21 +117,40 @@ namespace BlueTheater.SubmarineTraining
             }
 
             // The remainder of a frame after aligning follows the new heading.
-            if (!Arrived && Moving && seconds > turnSeconds)
+            if (!Arrived && seconds > turnSeconds)
                 AdvanceLeg(seconds - turnSeconds, 0f);
         }
 
         private void AdvanceLeg(float seconds, float turn)
         {
-            if (!Moving)
+            float turnRate = turn / seconds;
+            while (seconds > 0f && !Arrived)
             {
-                boat.TurnBy(turn);
+                float startSpeed = Speed;
+                float target = OrderedSpeed;
+                // Split a reversal at zero so each travelled segment can be checked for arrival.
+                if (startSpeed * target < 0f)
+                    target = 0f;
+                float rate = Mathf.Abs(target) < Mathf.Abs(startSpeed) ? deceleration : acceleration;
+                float timeToTarget = Mathf.Abs(target - startSpeed) / rate;
+                float step = startSpeed == target ? seconds : Mathf.Min(seconds, timeToTarget);
+                Speed = step >= timeToTarget ? target : Mathf.MoveTowards(startSpeed, target, rate * step);
+                float distance = (startSpeed + Speed) * 0.5f * step;
+                AdvanceMovement(distance, turnRate * step);
+                seconds -= step;
+            }
+        }
+
+        private void AdvanceMovement(float distance, float turn)
+        {
+            if (distance == 0f)
+            {
+                if (turn != 0f)
+                    boat.TurnBy(turn);
                 return;
             }
-
             Vector3 before = boat.transform.position;
-            float direction = Command == DriveCommand.Reverse ? -1f : 1f;
-            boat.Advance(direction * Speed * seconds, turn);
+            boat.Advance(distance, turn);
             if (HasPassingDepth && TryFindArrival(before, boat.transform.position, out float fraction))
             {
                 boat.transform.position = Vector3.Lerp(before, boat.transform.position, fraction);
@@ -128,20 +163,27 @@ namespace BlueTheater.SubmarineTraining
         private void Complete()
         {
             turnRemaining = 0f;
-            Command = DriveCommand.Stop;
+            Order = TelegraphOrder.Stop;
+            Speed = 0f;
             Depth.Stop();
             Arrived = true;
             targetRing.sharedMaterial = arrivalMaterial;
             Debug.Log($"[Navigation] Passed the depth marker at {Depth.CurrentDepth:0.00} m and stopped.");
         }
 
-        internal void SetDrive(DriveCommand command)
+        internal void ShiftTelegraph(int step)
         {
-            if (Arrived || command == Command)
+            int next = Mathf.Clamp((int)Order + step, (int)TelegraphOrder.Reverse, (int)TelegraphOrder.Full);
+            SetTelegraphOrder((TelegraphOrder)next);
+        }
+
+        internal void SetTelegraphOrder(TelegraphOrder order)
+        {
+            if (Arrived || order == Order)
                 return;
 
-            Command = command;
-            Debug.Log($"[Navigation] Drive: {Command}.");
+            Order = order;
+            Debug.Log($"[Navigation] Telegraph: {Order}; ordered speed: {OrderedSpeed:0.0} m/s.");
         }
 
         internal void RequestTurn(int direction)
@@ -155,7 +197,8 @@ namespace BlueTheater.SubmarineTraining
 
         internal void ResetCourse()
         {
-            Command = DriveCommand.Stop;
+            Order = TelegraphOrder.Stop;
+            Speed = 0f;
             Arrived = false;
             ElapsedSeconds = 0f;
             turnRemaining = 0f;

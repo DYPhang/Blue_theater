@@ -3,7 +3,7 @@ using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
-using DriveCommand = BlueTheater.SubmarineTraining.NavigationCourse.DriveCommand;
+using TelegraphOrder = BlueTheater.SubmarineTraining.NavigationCourse.TelegraphOrder;
 
 namespace BlueTheater.SubmarineTraining
 {
@@ -60,7 +60,7 @@ namespace BlueTheater.SubmarineTraining
             Require(Close(exercise.Heading, 0f) && Close(exercise.TargetOffset, 30f) && !exercise.Turning,
                 "Right restores the start heading across the wrap without overshooting");
 
-            exercise.SetDrive(DriveCommand.Forward);
+            exercise.SetTelegraphOrder(TelegraphOrder.Cruise);
             exercise.Advance(2f);
             Require(!exercise.Arrived && Mathf.Abs(exercise.TargetOffset) > 30f, "Sailing straight from the wrong heading increases the correction");
             exercise.RequestTurn(1);
@@ -89,18 +89,19 @@ namespace BlueTheater.SubmarineTraining
                 "Two quick right clicks add up without snapping to 030 degrees");
             exercise.Advance(0.5f);
             Require(Close(exercise.TargetOffset, 0f) && !exercise.Turning, "Two right clicks put the target ahead");
-            exercise.SetDrive(DriveCommand.Forward);
+            exercise.SetTelegraphOrder(TelegraphOrder.Cruise);
             exercise.Advance(2f);
             float remaining = exercise.DistanceToRing;
-            Require(Close(remaining, 13f) && !exercise.Arrived, "Forward moves to within 13 metres of the ring");
-            exercise.SetDrive(DriveCommand.Stop);
+            Require(Close(remaining, 16f) && !exercise.Arrived, "Acceleration toward cruise covers three metres in two seconds");
+            exercise.SetTelegraphOrder(TelegraphOrder.Stop);
             exercise.Advance(2f);
-            Require(!exercise.Moving && Close(exercise.Speed, 0f) && Close(exercise.DistanceToRing, remaining), "Stop holds position and clears speed");
+            Require(!exercise.Moving && Close(exercise.Speed, 0f) && Close(exercise.DistanceToRing, remaining - 2.25f),
+                "A stop order coasts 2.25 metres from cruise before coming to rest");
 
             helm.AdvanceSteering(0, 0, 5f, diveHeld: true);
             Require(Close(exercise.Depth.CurrentDepth, 5f) && !exercise.Arrived,
                 "Holding dive to five metres outside the ring does not complete the course");
-            exercise.SetDrive(DriveCommand.Forward);
+            exercise.SetTelegraphOrder(TelegraphOrder.Cruise);
             for (int step = 0; step < 70 && !exercise.Arrived; step++)
                 exercise.Advance(0.1f);
             Require(exercise.Arrived && !exercise.Moving && Close(exercise.Speed, 0f) && Close(exercise.DistanceToRing, 0f) && !helm.Outside,
@@ -108,7 +109,7 @@ namespace BlueTheater.SubmarineTraining
 
             Vector3 finish = exercise.Boat.transform.position;
             int id = exercise.Boat.GetInstanceID();
-            exercise.SetDrive(DriveCommand.Reverse);
+            exercise.SetTelegraphOrder(TelegraphOrder.Reverse);
             exercise.RequestTurn(1);
             exercise.Advance(1f);
             Require(Close(exercise.Heading, 30f) && exercise.Boat.transform.position == finish, "Completed course holds its final position and heading");
@@ -124,39 +125,41 @@ namespace BlueTheater.SubmarineTraining
             exercise.RequestTurn(1);
             exercise.Advance(1f);
             exercise.Advance(5f, diveHeld: true);
-            exercise.SetDrive(DriveCommand.Forward);
+            exercise.SetTelegraphOrder(TelegraphOrder.Cruise);
             helm.ToggleView();
-            Require(helm.Outside && exercise.Moving && exercise.Boat.GetInstanceID() == id, "Camera switch preserves an active command");
+            Require(helm.Outside && exercise.Order == TelegraphOrder.Cruise && Close(exercise.Speed, 0f)
+                && exercise.Boat.GetInstanceID() == id, "Camera switch keeps the same boat and an order awaiting acceleration");
             exercise.Advance(30f);
             Vector3 crossing = exercise.Boat.transform.position - origin;
             Require(exercise.Arrived && !exercise.Moving && Close(new Vector2(crossing.x, crossing.z).magnitude, 19f),
                 "A large movement step cannot overshoot the ring");
 
             helm.ResetExercise();
-            exercise.SetDrive(DriveCommand.Reverse);
+            exercise.SetTelegraphOrder(TelegraphOrder.Reverse);
             exercise.Advance(1f);
-            Require(exercise.Command == DriveCommand.Reverse && Close(exercise.Speed, 3f)
-                && Close(exercise.Heading, 0f) && Close(exercise.Boat.transform.position.z, origin.z - 3f),
+            Require(exercise.Order == TelegraphOrder.Reverse && Close(exercise.Speed, -1.5f)
+                && Close(exercise.Heading, 0f) && Close(exercise.Boat.transform.position.z, origin.z - 0.75f),
                 "Reverse moves astern without changing heading");
             helm.ToggleView();
-            exercise.SetDrive(DriveCommand.Forward);
-            exercise.Advance(1f);
-            Require(helm.Outside && exercise.Command == DriveCommand.Forward && Vector3.Distance(exercise.Boat.transform.position, origin) < 0.01f,
+            exercise.SetTelegraphOrder(TelegraphOrder.Cruise);
+            exercise.Advance(2f);
+            Require(helm.Outside && exercise.Order == TelegraphOrder.Cruise && Close(exercise.Speed, 1.875f)
+                && Close(exercise.Boat.transform.position.z, origin.z - 0.140625f),
                 "Forward replaces the reverse command and uses the same boat across views");
             helm.ResetExercise();
             exercise.Boat.TurnBy(210f);
             exercise.Advance(5f, diveHeld: true);
-            exercise.SetDrive(DriveCommand.Reverse);
+            exercise.SetTelegraphOrder(TelegraphOrder.Reverse);
             exercise.Advance(30f);
-            Require(exercise.Arrived && exercise.Command == DriveCommand.Stop && Close(exercise.Speed, 0f)
+            Require(exercise.Arrived && exercise.Order == TelegraphOrder.Stop && Close(exercise.Speed, 0f)
                 && Close(exercise.DistanceToRing, 0f), "Entering the ring in reverse stops the boat");
 
             helm.ResetExercise();
             exercise.Advance(5f, diveHeld: true);
             exercise.RequestTurn(1);
             exercise.RequestTurn(1);
-            exercise.SetDrive(DriveCommand.Forward);
-            exercise.Advance(6f);
+            exercise.SetTelegraphOrder(TelegraphOrder.Cruise);
+            exercise.Advance(7f);
             Require(!exercise.Arrived && exercise.DistanceToRing < 2f && Close(exercise.Heading, 30f),
                 "The boat can start moving before a turn finishes");
             exercise.RequestTurn(-1);
@@ -172,6 +175,101 @@ namespace BlueTheater.SubmarineTraining
             VerifyChartExercise(helm, exercise);
             VerifyPauseExercise(helm, exercise);
             VerifyObservationExercise(helm, exercise);
+            VerifyTelegraphExercise(helm, exercise, origin);
+            VerifyRecoveryExercise(helm, exercise);
+            VerifyContactRunComparison(helm, exercise);
+        }
+
+        private static void VerifyTelegraphExercise(NavigationHelm helm, NavigationCourse course, Vector3 origin)
+        {
+            helm.ResetExercise();
+            course.ShiftTelegraph(1);
+            Require(course.Order == TelegraphOrder.Slow && Close(course.OrderedSpeed, 1f) && Close(course.Speed, 0f),
+                "One gear up selects slow ahead without changing the actual speed");
+            course.Advance(2f);
+            Require(Close(course.Speed, 1f) && Close(course.Boat.transform.position.z, origin.z + 5f / 3f),
+                "Slow ahead accelerates and settles at one metre per second");
+            course.ShiftTelegraph(1);
+            Require(course.Order == TelegraphOrder.Cruise && Close(course.OrderedSpeed, 3f) && Close(course.Speed, 1f),
+                "A second gear up orders cruise while the boat still moves at slow speed");
+            course.ShiftTelegraph(1);
+            course.ShiftTelegraph(1);
+            Require(course.Order == TelegraphOrder.Full && Close(course.OrderedSpeed, 5f),
+                "The upper end of the telegraph is clamped to full ahead");
+            course.Advance(4f);
+            Require(Close(course.Speed, 5f), "Actual full speed settles at the five metre per second limit");
+
+            helm.ResetExercise();
+            course.ShiftTelegraph(-1);
+            course.ShiftTelegraph(-1);
+            Require(course.Order == TelegraphOrder.Reverse && Close(course.OrderedSpeed, -1.5f) && !course.Moving,
+                "The lower end of the telegraph is clamped to reverse");
+            helm.ResetExercise();
+            course.SetTelegraphOrder(TelegraphOrder.Cruise);
+            course.Advance(2f);
+            course.SetTelegraphOrder(TelegraphOrder.Reverse);
+            Vector3 beforeReverse = course.Boat.transform.position;
+            course.Advance(1f);
+            Require(Close(course.Speed, 1f) && Close(course.Boat.transform.position.z, beforeReverse.z + 2f),
+                "Selecting reverse from cruise first carries the boat forward while slowing");
+            course.Advance(0.5f);
+            Require(!course.Moving && Close(course.Boat.transform.position.z, beforeReverse.z + 2.25f),
+                "A reversing boat reaches zero before starting to travel astern");
+            course.Advance(1f);
+            Require(Close(course.Speed, -1.5f) && Close(course.Boat.transform.position.z, beforeReverse.z + 1.5f)
+                && Close(course.Heading, 0f), "Reverse is slower than cruise and travels behind the bow");
+
+            helm.ResetExercise();
+            course.SetTelegraphOrder(TelegraphOrder.Cruise);
+            course.Advance(2f);
+            course.SetTelegraphOrder(TelegraphOrder.Stop);
+            helm.AdvanceSteering(0, 0, 0.5f);
+            Vector3 coasting = course.Boat.transform.position;
+            float coastingTime = course.ElapsedSeconds;
+            helm.TogglePause();
+            helm.AdvanceSteering(0, 0, 5f);
+            Require(course.Boat.transform.position == coasting && Close(course.Speed, 2f)
+                && Close(course.ElapsedSeconds, coastingTime) && course.Order == TelegraphOrder.Stop,
+                "Pause freezes the current speed and position during a glide to stop");
+            helm.TogglePause();
+            helm.AdvanceSteering(0, 0, 2f);
+            Require(!course.Moving && Close(course.Boat.transform.position.z, coasting.z + 1f),
+                "Resuming a stop order runs only the remaining glide");
+            helm.ResetExercise();
+            Require(course.Order == TelegraphOrder.Stop && !course.Moving && course.Boat.transform.position == origin,
+                "Restart resets both the actual speed and the telegraph");
+
+            course.SetTelegraphOrder(TelegraphOrder.Cruise);
+            course.Advance(2f);
+            course.SetTelegraphOrder(TelegraphOrder.Reverse);
+            course.Advance(3f);
+            Vector3 singleStep = course.Boat.transform.position;
+            helm.ResetExercise();
+            course.SetTelegraphOrder(TelegraphOrder.Cruise);
+            for (int i = 0; i < 20; i++)
+                course.Advance(0.1f);
+            course.SetTelegraphOrder(TelegraphOrder.Reverse);
+            for (int i = 0; i < 30; i++)
+                course.Advance(0.1f);
+            Require(Vector3.Distance(singleStep, course.Boat.transform.position) < 0.01f && Close(course.Speed, -1.5f),
+                "Straight acceleration and reversal cover the same distance with large and small time steps");
+
+            helm.ResetExercise();
+            course.Boat.TurnBy(30f);
+            course.Advance(5f, diveHeld: true);
+            course.SetTelegraphOrder(TelegraphOrder.Cruise);
+            course.Advance(7f);
+            course.SetTelegraphOrder(TelegraphOrder.Reverse);
+            course.Advance(10f);
+            Require(course.Arrived && !course.Moving && Close(course.DistanceToRing, 0f),
+                "The forward glide can enter the ring even when the same tick would later reverse");
+            helm.ResetExercise();
+            course.Boat.TurnBy(30f);
+            course.Advance(5f, diveHeld: true);
+            course.SetTelegraphOrder(TelegraphOrder.Slow);
+            course.Advance(21f);
+            Require(course.Arrived && !course.Moving && Close(course.Depth.CurrentDepth, 5f),
+                "Slow ahead can finish the training course at five metres");
         }
 
         private static void VerifyObservationExercise(NavigationHelm helm, NavigationCourse course)
@@ -187,21 +285,21 @@ namespace BlueTheater.SubmarineTraining
             helm.AdvanceSteering(0, 0, 2f);
             Require(observation.TargetPositionAt(course.ElapsedSeconds) != initialPosition
                 && observation.ReportAt(course.ElapsedSeconds) == null, "The target moves before the first request");
-            Require(!helm.RequestObservation(), "Requests need an open cabin chart");
+            Require(helm.RequestObservation() == ObservationOutcome.NoAttempt, "Requests need an open cabin chart");
             helm.ToggleChart();
             Require(observation.ReportAt(course.ElapsedSeconds) == null, "Opening the chart does not generate a report");
-            Require(helm.RequestObservation(), "A request produces the first report");
+            Require(helm.RequestObservation() == ObservationOutcome.ReportReceived, "A request produces the first report");
             ObservationReport first = observation.ReportAt(course.ElapsedSeconds).Value;
             Vector3 seenPosition = observation.TargetPositionAt(course.ElapsedSeconds);
             Require(observation.ReportCount == 1 && Close(first.Age, 0f) && !first.Expired
                 && seenPosition != first.Center && Vector3.Distance(seenPosition, first.Center) <= first.Radius,
                 "Fresh report gives an approximate region that contains the sampled position");
-            Require(!helm.RequestObservation() && observation.ReportCount == 1
+            Require(helm.RequestObservation() == ObservationOutcome.NoAttempt && observation.ReportCount == 1
                 && Close(observation.SecondsUntilReady(course.ElapsedSeconds), 3f), "Another request must wait three seconds");
 
             helm.ToggleView();
             helm.AdvanceSteering(0, 0, 3f);
-            Require(!helm.RequestObservation() && observation.ReportCount == 1,
+            Require(helm.RequestObservation() == ObservationOutcome.NoAttempt && observation.ReportCount == 1,
                 "Outside view cannot request a report even when the cooldown has elapsed");
             helm.ToggleView();
             helm.ToggleChart();
@@ -211,14 +309,15 @@ namespace BlueTheater.SubmarineTraining
             Require(aged.Center == first.Center && aged.Expired && aged.Radius > first.Radius && Close(aged.Age, 7f),
                 "Without another request, the contact moves but the old ring stays and grows when the chart is closed");
 
-            var plot = new Rect(14f, 40f, 212f, 153f);
+            var plot = new Rect(14f, 39f, 212f, 129f);
             NavigationChart.Projection projection = helm.Chart.Project(plot, course.Boat.transform.position, course.TargetPosition, aged);
             Vector2 reportCenter = projection.ToScreen(aged.Center);
             Vector2 rim = Vector2.one * (aged.Radius * projection.PixelsPerMetre);
             Require(plot.Contains(reportCenter - rim) && plot.Contains(reportCenter + rim),
                 "The chart framing contains the aged uncertainty region");
 
-            Require(helm.RequestObservation(), "An expired report can be replaced by a new request");
+            Require(helm.RequestObservation() == ObservationOutcome.ReportReceived,
+                "An expired report can be replaced by a new request");
             ObservationReport refreshed = observation.ReportAt(course.ElapsedSeconds).Value;
             Require(observation.ReportCount == 2 && refreshed.Center != first.Center && !refreshed.Expired
                 && Close(refreshed.Age, 0f) && Close(refreshed.Radius, first.Radius),
@@ -229,14 +328,14 @@ namespace BlueTheater.SubmarineTraining
 
             helm.TogglePause();
             helm.AdvanceSteering(0, 0, 12f);
-            Require(!helm.RequestObservation() && observation.ReportCount == 2
+            Require(helm.RequestObservation() == ObservationOutcome.NoAttempt && observation.ReportCount == 2
                 && observation.TargetPositionAt(course.ElapsedSeconds) == beforePause
                 && Close(observation.ReportAt(course.ElapsedSeconds).Value.Age, 0f)
                 && Close(observation.SecondsUntilReady(course.ElapsedSeconds), 3f),
                 "Pause freezes the contact, report age and request cooldown");
             helm.TogglePause();
             helm.AdvanceSteering(0, 0, 3f);
-            Require(helm.RequestObservation() && observation.ReportCount == 3
+            Require(helm.RequestObservation() == ObservationOutcome.ReportReceived && observation.ReportCount == 3
                 && observation.TargetPositionAt(course.ElapsedSeconds) != beforePause,
                 "After resuming, another request succeeds at the cooldown boundary");
 
@@ -246,13 +345,129 @@ namespace BlueTheater.SubmarineTraining
                 && Close(observation.SecondsUntilReady(course.ElapsedSeconds), 0f), "Restart clears reports, cooldown and patrol progress");
         }
 
+        private static void VerifyRecoveryExercise(NavigationHelm helm, NavigationCourse course)
+        {
+            helm.ResetExercise();
+            helm.ToggleChart();
+            ObservationExercise observation = helm.Observation;
+            Vector3 origin = course.Boat.transform.position;
+            helm.AdvanceSteering(0, 0, 2f);
+            Require(helm.RequestObservation() == ObservationOutcome.ReportReceived, "The target starts within observation range");
+            ObservationReport first = observation.ReportAt(course.ElapsedSeconds).Value;
+            helm.AdvanceSteering(0, 0, 18f);
+            Require(Vector3.Distance(origin, observation.TargetPositionAt(course.ElapsedSeconds)) > ObservationExercise.ObservationRange,
+                "The target moves out of range while the player is stationary");
+            ObservationReport beforeMiss = observation.ReportAt(course.ElapsedSeconds).Value;
+            Require(helm.RequestObservation() == ObservationOutcome.NoNewReport
+                && observation.LastOutcome == ObservationOutcome.NoNewReport,
+                "An eligible out-of-range request returns an explicit no-report outcome");
+            ObservationReport afterMiss = observation.ReportAt(course.ElapsedSeconds).Value;
+            Require(observation.ReportCount == 1 && afterMiss.Center == first.Center
+                && Close(afterMiss.Age, beforeMiss.Age) && Close(afterMiss.Radius, beforeMiss.Radius) && afterMiss.Expired,
+                "The failed request leaves the old region, timestamp and report number intact");
+            Require(Close(observation.SecondsUntilReady(course.ElapsedSeconds), 3f)
+                && helm.RequestObservation() == ObservationOutcome.NoAttempt
+                && observation.LastOutcome == ObservationOutcome.NoNewReport,
+                "Failure starts the same cooldown and blocked attempts leave feedback intact");
+
+            helm.TogglePause();
+            helm.AdvanceSteering(0, 0, 7f);
+            Require(Close(observation.ReportAt(course.ElapsedSeconds).Value.Age, afterMiss.Age)
+                && Close(observation.SecondsUntilReady(course.ElapsedSeconds), 3f)
+                && observation.LostAt is float lostAt && Close(course.ElapsedSeconds - lostAt, 0f),
+                "Pause freezes the old report age and the failed request cooldown");
+            helm.TogglePause();
+            course.SetTelegraphOrder(TelegraphOrder.Cruise);
+            helm.AdvanceSteering(0, 0, 7f);
+            course.SetTelegraphOrder(TelegraphOrder.Stop);
+            Require(Close(course.Boat.transform.position.z - origin.z, 18f)
+                && observation.LastOutcome == ObservationOutcome.NoNewReport && observation.ReportCount == 1,
+                "The player can sail back into range without an automatic report");
+            Require(helm.RequestObservation() == ObservationOutcome.ContactRestored
+                && observation.LastOutcome == ObservationOutcome.ContactRestored,
+                "Requesting from the new position restores contact");
+            ObservationReport recovered = observation.ReportAt(course.ElapsedSeconds).Value;
+            Require(observation.ReportCount == 2 && recovered.Center != first.Center
+                && Close(recovered.Age, 0f) && Close(recovered.Radius, first.Radius) && !recovered.Expired,
+                "Reacquisition gives a fresh region and the next report number");
+
+            helm.ResetExercise();
+            Require(observation.LastOutcome == ObservationOutcome.NoAttempt && observation.ReportCount == 0
+                && observation.LostAt == null && observation.RecoverySeconds == null && Close(helm.RecoveryStoppingDistance, 0f)
+                && observation.ReportAt(course.ElapsedSeconds) == null && Close(observation.SecondsUntilReady(course.ElapsedSeconds), 0f),
+                "Restart clears report, outcome and request cooldown");
+            helm.ToggleChart();
+            helm.AdvanceSteering(0, 0, 20f);
+            Require(helm.RequestObservation() == ObservationOutcome.NoNewReport
+                && observation.ReportAt(course.ElapsedSeconds) == null,
+                "A miss before any successful report leaves the chart without a ring");
+            course.SetTelegraphOrder(TelegraphOrder.Cruise);
+            helm.AdvanceSteering(0, 0, 7f);
+            Require(helm.RequestObservation() == ObservationOutcome.ReportReceived && observation.ReportCount == 1,
+                "The first successful report after a miss is a new contact");
+
+            var boundary = new ObservationExercise(origin);
+            Vector3 atRange = boundary.TargetPositionAt(0f) + Vector3.right * ObservationExercise.ObservationRange;
+            Require(boundary.RequestReport(0f, atRange - Vector3.up * 8f) == ObservationOutcome.ReportReceived,
+                "The range is inclusive and uses horizontal distance");
+        }
+
+        private static void VerifyContactRunComparison(NavigationHelm helm, NavigationCourse course)
+        {
+            float slowTime = RunContactComparison(helm, course, accelerate: false);
+            float slowStoppingDistance = helm.RecoveryStoppingDistance;
+            float cruiseTime = RunContactComparison(helm, course, accelerate: true);
+            float cruiseStoppingDistance = helm.RecoveryStoppingDistance;
+            Require(Close(slowTime, 15f) && Close(cruiseTime, 9f),
+                "From the same loss and request cadence, shifting up restores contact six seconds sooner");
+            Require(Close(slowStoppingDistance, 0.25f) && Close(cruiseStoppingDistance, 2.25f),
+                "The faster recovery leaves a longer distance to coast to a stop");
+
+            Vector3 recoveryPosition = course.Boat.transform.position;
+            course.SetTelegraphOrder(TelegraphOrder.Stop);
+            helm.AdvanceSteering(0, 0, 3f);
+            Require(!course.Moving && Close(Vector3.Distance(recoveryPosition, course.Boat.transform.position), cruiseStoppingDistance)
+                && Close(course.StoppingDistance, 0f), "The coast estimate matches the actual straight-line stop");
+            Require(Close(helm.Observation.RecoverySeconds.Value, cruiseTime)
+                && Close(helm.RecoveryStoppingDistance, cruiseStoppingDistance),
+                "The completed comparison stays visible after stopping");
+        }
+
+        private static float RunContactComparison(NavigationHelm helm, NavigationCourse course, bool accelerate)
+        {
+            helm.ResetExercise();
+            helm.ToggleChart();
+            helm.AdvanceSteering(0, 0, 2f);
+            Require(helm.RequestObservation() == ObservationOutcome.ReportReceived, "The comparison starts with a valid report");
+            helm.AdvanceSteering(0, 0, 18f);
+            Require(helm.RequestObservation() == ObservationOutcome.NoNewReport && Close(helm.Observation.LostAt.Value, 20f),
+                "A failed request at twenty seconds starts the comparison timer");
+            course.SetTelegraphOrder(TelegraphOrder.Slow);
+            helm.AdvanceSteering(0, 0, 3f);
+            Require(helm.RequestObservation() == ObservationOutcome.NoNewReport && Close(helm.Observation.LostAt.Value, 20f),
+                "The first retry fails in both runs and leaves the original timer intact");
+            if (accelerate)
+                course.ShiftTelegraph(1);
+
+            for (int retry = 0; retry < 5 && !helm.Observation.RecoverySeconds.HasValue; ++retry)
+            {
+                helm.AdvanceSteering(0, 0, 3f);
+                helm.RequestObservation();
+            }
+
+            Require(helm.Observation.LastOutcome == ObservationOutcome.ContactRestored
+                && helm.Observation.RecoverySeconds.HasValue && helm.Observation.LostAt == null,
+                "A successful retry records and freezes the recovery result");
+            return helm.Observation.RecoverySeconds.Value;
+        }
+
         private static void VerifyPauseExercise(NavigationHelm helm, NavigationCourse course)
         {
             helm.ResetExercise();
             Vector3 origin = course.Boat.transform.position;
             Require(!helm.IsPaused && Close(course.ElapsedSeconds, 0f), "The exercise starts unpaused at time zero");
 
-            course.SetDrive(DriveCommand.Forward);
+            course.SetTelegraphOrder(TelegraphOrder.Cruise);
             helm.AdvanceSteering(1, 1, 0.3f, diveHeld: true);
             helm.ToggleChart();
             Vector3 beforePause = course.Boat.transform.position;
@@ -267,13 +482,14 @@ namespace BlueTheater.SubmarineTraining
             helm.AdvanceSteering(0, 0, 3f);
             Require(helm.IsPaused && course.Boat.transform.position == beforePause
                 && Close(course.Heading, heading) && Close(course.Depth.CurrentDepth, depth)
-                && Close(course.ElapsedSeconds, elapsed) && course.Command == DriveCommand.Forward,
+                && Close(course.ElapsedSeconds, elapsed) && course.Order == TelegraphOrder.Cruise,
                 "Five paused seconds freeze the boat and clock without consuming helm commands");
 
             helm.TogglePause();
             helm.AdvanceSteering(0, 0, 1f);
-            Require(!helm.IsPaused && helm.ChartVisible && course.Command == DriveCommand.Forward
-                && Close(course.Boat.transform.position.z, beforePause.z + course.Boat.transform.forward.z * 3f),
+            Require(!helm.IsPaused && helm.ChartVisible && course.Order == TelegraphOrder.Cruise
+                && Close(course.Speed, 1.95f)
+                && Close(course.Boat.transform.position.z, beforePause.z + course.Boat.transform.forward.z * 1.2f),
                 "Resume retains the forward command and open chart");
             Require(Close(course.Heading, heading) && Close(course.Depth.CurrentDepth, depth)
                 && course.Depth.MovementDirection == 0 && !course.Turning && Close(course.ElapsedSeconds, elapsed + 1f),
@@ -303,8 +519,8 @@ namespace BlueTheater.SubmarineTraining
             helm.AdvanceSteering(1, 0, 0.5f);
             helm.AdvanceSteering(1, 0, 0.5f);
             helm.AdvanceSteering(0, 0, 5f, diveHeld: true);
-            course.SetDrive(DriveCommand.Forward);
-            helm.AdvanceSteering(0, 0, 7f);
+            course.SetTelegraphOrder(TelegraphOrder.Cruise);
+            helm.AdvanceSteering(0, 0, 8f);
             Require(course.Arrived && Close(course.Depth.CurrentDepth, 5f), "The restarted exercise still passes at five metres");
             elapsed = course.ElapsedSeconds;
             helm.AdvanceSteering(0, 0, 3f);
@@ -327,16 +543,17 @@ namespace BlueTheater.SubmarineTraining
             Require(markerOnChart.x > boatOnChart.x && markerOnChart.y < boatOnChart.y,
                 "The marker starts northeast of the boat and north projects upward");
 
-            course.SetDrive(DriveCommand.Forward);
+            course.SetTelegraphOrder(TelegraphOrder.Cruise);
             course.Advance(3f);
-            course.SetDrive(DriveCommand.Stop);
+            course.SetTelegraphOrder(TelegraphOrder.Stop);
+            course.Advance(2f);
             Vector3 offCourse = course.Boat.transform.position;
             NavigationChart.Projection deviated = helm.Chart.Project(plot, offCourse, marker);
             Vector2 advanced = deviated.ToScreen(offCourse);
             Require(helm.ChartVisible && Close(course.Heading, 0f) && Close(advanced.x, boatOnChart.x)
-                && Close(boatOnChart.y - advanced.y, 9f * initial.PixelsPerMetre)
+                && Close(boatOnChart.y - advanced.y, 8.25f * initial.PixelsPerMetre)
                 && deviated.ToScreen(marker) == markerOnChart,
-                "Three seconds of intentional northward travel moves the boat arrow nine metres while the marker stays fixed");
+                "The chart shows northward travel and the additional glide after the stop order");
 
             helm.AdvanceSteering(0, 0, 5f, diveHeld: true);
             Vector3 submerged = course.Boat.transform.position;
@@ -358,7 +575,7 @@ namespace BlueTheater.SubmarineTraining
             Require(Close(course.Heading, 45f) && heading.x > 0f && heading.y < 0f
                 && Vector2.Dot(heading.normalized, (markerOnChart - advanced).normalized) > 0.99f,
                 "A 45-degree course points the boat northeast toward the plotted marker");
-            course.SetDrive(DriveCommand.Forward);
+            course.SetTelegraphOrder(TelegraphOrder.Cruise);
             course.Advance(7f);
             Require(helm.ChartVisible && course.Arrived && !course.Moving && Close(course.Depth.CurrentDepth, 5f),
                 "The corrected course completes the five-metre marker run with the chart open");
@@ -411,10 +628,10 @@ namespace BlueTheater.SubmarineTraining
                 "Holding surface stops at the waterline without overshooting");
             Require(depth.MovementDirection == 0, "No upward movement remains while holding surface at zero");
 
-            course.SetDrive(DriveCommand.Forward);
+            course.SetTelegraphOrder(TelegraphOrder.Cruise);
             for (int step = 0; step < 20; step++)
                 helm.AdvanceSteering(0, 0, 0.1f, diveHeld: true);
-            Require(Close(course.Boat.transform.position.z, origin.z + 6f) && Close(depth.CurrentDepth, 2f),
+            Require(Close(course.Boat.transform.position.z, origin.z + 3f) && Close(depth.CurrentDepth, 2f),
                 "Forward travel and diving work together on the same boat");
             depth.Advance(2f, true, true);
             Require(Close(depth.CurrentDepth, 2f) && depth.MovementDirection == 0, "Opposing depth inputs keep the current depth");
@@ -436,11 +653,12 @@ namespace BlueTheater.SubmarineTraining
 
             helm.ResetExercise();
             course.Boat.TurnBy(30f);
-            course.SetDrive(DriveCommand.Forward);
-            course.Advance(7f);
+            course.SetTelegraphOrder(TelegraphOrder.Cruise);
+            course.Advance(8f);
             Require(course.IsAtMarker && course.IsTooShallow && course.Moving && !course.Arrived,
                 "A surface crossing reaches the marker but leaves movement and the objective active");
-            course.SetDrive(DriveCommand.Stop);
+            course.SetTelegraphOrder(TelegraphOrder.Stop);
+            course.Advance(2f);
             Vector3 markerPosition = course.Boat.transform.position;
             helm.AdvanceSteering(0, 0, 3f, diveHeld: true);
             Require(course.IsAtMarker && course.IsTooShallow && !course.Arrived,
@@ -458,11 +676,11 @@ namespace BlueTheater.SubmarineTraining
                 "Restart restores the surface and reopens the marker objective");
             course.Boat.TurnBy(30f);
             course.Advance(8f, diveHeld: true);
-            course.SetDrive(DriveCommand.Forward);
-            course.Advance(7f);
+            course.SetTelegraphOrder(TelegraphOrder.Cruise);
+            course.Advance(8f);
             Require(course.IsAtMarker && course.IsTooDeep && course.Moving && !course.Arrived,
                 "Entering at eight metres leaves the course active and reports too deep");
-            course.SetDrive(DriveCommand.Stop);
+            course.SetTelegraphOrder(TelegraphOrder.Stop);
             helm.AdvanceSteering(0, 0, 2f, surfaceHeld: true);
             Require(course.Arrived && Close(course.Depth.CurrentDepth, 6f),
                 "Surfacing inside the ring passes at the inclusive six-metre boundary");
@@ -485,13 +703,13 @@ namespace BlueTheater.SubmarineTraining
             Require(Close(exercise.Heading, 60f), "Releasing a hold stops turning immediately");
 
             helm.ResetExercise();
-            exercise.SetDrive(DriveCommand.Forward);
+            exercise.SetTelegraphOrder(TelegraphOrder.Cruise);
             helm.AdvanceSteering(-1, -1, 0.1f);
             helm.ToggleView();
             for (int step = 0; step < 9; step++)
                 helm.AdvanceSteering(0, -1, 0.1f);
             Vector3 movement = exercise.Boat.transform.position - origin;
-            Require(helm.Outside && exercise.Moving && Close(exercise.Heading, 330f) && movement.x < -0.5f && movement.z > 2.5f,
+            Require(helm.Outside && exercise.Moving && Close(exercise.Heading, 330f) && movement.x < -0.15f && movement.z > 0.6f,
                 "Holding left curves the sailing path through a view switch");
             helm.AdvanceSteering(0, 0, 0.2f);
             Require(Close(exercise.Heading, 330f) && exercise.Moving, "Releasing the helm preserves the forward command");

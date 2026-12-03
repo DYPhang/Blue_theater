@@ -1,5 +1,5 @@
 using UnityEngine;
-using DriveCommand = BlueTheater.SubmarineTraining.NavigationCourse.DriveCommand;
+using TelegraphOrder = BlueTheater.SubmarineTraining.NavigationCourse.TelegraphOrder;
 
 namespace BlueTheater.SubmarineTraining
 {
@@ -27,6 +27,8 @@ namespace BlueTheater.SubmarineTraining
         private GUIStyle steeringButton;
         private GUIStyle forwardButton;
         private GUIStyle stopButton;
+        private GUIStyle gearButton;
+        private GUIStyle selectedGearButton;
         private Texture2D[] buttonTextures;
         private int mouseTurn;
         private int mouseDepth;
@@ -41,6 +43,7 @@ namespace BlueTheater.SubmarineTraining
         internal bool RunInRealTime { get; set; } = true;
         internal NavigationChart Chart { get; private set; }
         internal ObservationExercise Observation { get; private set; }
+        internal float RecoveryStoppingDistance { get; private set; }
         internal bool ChartVisible => chartOpen && !Outside;
         internal bool IsPaused { get; private set; }
 
@@ -89,14 +92,14 @@ namespace BlueTheater.SubmarineTraining
 
         private void ReadHelmKeys()
         {
-            bool forward = Pressed(KeyCode.W, KeyCode.UpArrow);
-            bool reverse = Pressed(KeyCode.S, KeyCode.DownArrow);
-            if (Input.GetKeyDown(KeyCode.Space) || (forward && reverse))
-                exercise.SetDrive(DriveCommand.Stop);
-            else if (forward)
-                exercise.SetDrive(DriveCommand.Forward);
-            else if (reverse)
-                exercise.SetDrive(DriveCommand.Reverse);
+            bool increase = Pressed(KeyCode.W, KeyCode.UpArrow);
+            bool decrease = Pressed(KeyCode.S, KeyCode.DownArrow);
+            if (Input.GetKeyDown(KeyCode.Space) || (increase && decrease))
+                exercise.SetTelegraphOrder(TelegraphOrder.Stop);
+            else if (increase)
+                exercise.ShiftTelegraph(1);
+            else if (decrease)
+                exercise.ShiftTelegraph(-1);
         }
 
         private static bool Pressed(KeyCode letter, KeyCode arrow)
@@ -114,9 +117,9 @@ namespace BlueTheater.SubmarineTraining
                 float height = Screen.height / scale;
                 Vector3 pointer = Input.mousePosition;
                 Vector2 position = new Vector2(pointer.x / scale, (Screen.height - pointer.y) / scale);
-                if (HelmButton(width, height, 0).Contains(position))
+                if (SteeringButton(width, height, 0).Contains(position))
                     turnPressed = -1;
-                else if (HelmButton(width, height, 1).Contains(position))
+                else if (SteeringButton(width, height, 1).Contains(position))
                     turnPressed = 1;
                 mouseTurn = turnPressed;
 
@@ -191,13 +194,17 @@ namespace BlueTheater.SubmarineTraining
             Debug.Log(chartOpen ? "[Chart] Open." : "[Chart] Closed.");
         }
 
-        internal bool RequestObservation()
+        internal ObservationOutcome RequestObservation()
         {
-            if (IsPaused || exercise.Arrived || !ChartVisible || !Observation.RequestReport(exercise.ElapsedSeconds))
-                return false;
+            if (IsPaused || exercise.Arrived || !ChartVisible)
+                return ObservationOutcome.NoAttempt;
 
-            Debug.Log($"[Chart] Report {Observation.ReportCount} received.");
-            return true;
+            ObservationOutcome outcome = Observation.RequestReport(exercise.ElapsedSeconds, exercise.Boat.transform.position);
+            if (outcome == ObservationOutcome.ContactRestored)
+                RecoveryStoppingDistance = exercise.StoppingDistance;
+            if (outcome != ObservationOutcome.NoAttempt)
+                Debug.Log($"[Chart] Observation: {outcome}; reports: {Observation.ReportCount}.");
+            return outcome;
         }
 
         internal void TogglePause()
@@ -214,6 +221,7 @@ namespace BlueTheater.SubmarineTraining
             IsPaused = false;
             exercise.ResetCourse();
             Observation.Reset();
+            RecoveryStoppingDistance = 0f;
             chartOpen = false;
             ClearHeldControls();
             SetView(false);
@@ -274,7 +282,10 @@ namespace BlueTheater.SubmarineTraining
                 DrawDepthControls(width, height);
                 DrawControls(width, height);
                 if (ChartVisible)
+                {
+                    DrawRecoveryReadout();
                     DrawChart(width);
+                }
             }
             else
                 DrawDepthReferenceLabels(scale, width, height);
@@ -284,8 +295,8 @@ namespace BlueTheater.SubmarineTraining
             float footerTop = height - 73f;
             DrawPanel(new Rect(footerLeft, footerTop, footerWidth, 56f));
             GUI.Label(new Rect(footerLeft, footerTop + 1f, footerWidth, 28f),
-                Text("W / ↑ 前进     S / ↓ 倒车     A / ← 左转     D / → 右转     空格 停止",
-                    "W / ↑ Forward     S / ↓ Reverse     A / ← Left     D / → Right     Space Stop"), centerLabel);
+                Text("W / ↑ 加一档     S / ↓ 减一档     A / ← 左转     D / → 右转     空格 停车",
+                    "W / ↑ Gear up     S / ↓ Gear down     A / ← Left     D / → Right     Space Stop"), centerLabel);
             string hint = Outside ? Text("Tab  返回舱内", "Tab  Return to helm")
                 : Text("Tab  舱外查看    M 海图", "Tab  Outside view    M Chart");
             GUI.Label(new Rect(footerLeft, footerTop + 27f, footerWidth, 28f),
@@ -324,7 +335,7 @@ namespace BlueTheater.SubmarineTraining
             DrawPanel(panel);
             float trainingTime = exercise.ElapsedSeconds;
             ObservationReport? latest = Observation.ReportAt(trainingTime);
-            var map = new Rect(panel.x + 14f, panel.y + 40f, panel.width - 28f, 153f);
+            var map = new Rect(panel.x + 14f, panel.y + 39f, panel.width - 28f, 129f);
             GUI.Label(new Rect(panel.x, panel.y + 9f, panel.width, 27f),
                 Text("↑ 北 · 观测海图", "↑ N · Observation chart"), centerLabel);
             Chart.Draw(map, exercise, latest);
@@ -338,7 +349,16 @@ namespace BlueTheater.SubmarineTraining
                     ? Text($"报告 {count} 已过期 · {age} 秒前", $"Expired #{count} · {age} s ago")
                     : Text($"观测报告 {count} · {age} 秒前", $"Report #{count} · {age} s ago");
             }
-            GUI.Label(new Rect(panel.x, map.yMax + 5f, panel.width, 24f), message, centerLabel);
+            GUI.Label(new Rect(panel.x, map.yMax + 2f, panel.width, 24f), message, centerLabel);
+
+            string outcome = Observation.LastOutcome switch
+            {
+                ObservationOutcome.NoNewReport => Text("未取得新报告", "No new report"),
+                ObservationOutcome.ContactRestored => Text("接触已恢复", "Contact restored"),
+                _ => Text($"观测范围 {ObservationExercise.ObservationRange:0} 米",
+                    $"Observation range {ObservationExercise.ObservationRange:0} m")
+            };
+            GUI.Label(new Rect(panel.x, map.yMax + 26f, panel.width, 24f), outcome, centerLabel);
 
             int wait = Mathf.CeilToInt(Observation.SecondsUntilReady(trainingTime));
             string button = wait > 0
@@ -354,31 +374,71 @@ namespace BlueTheater.SubmarineTraining
             GUI.enabled = wasEnabled;
         }
 
+        private void DrawRecoveryReadout()
+        {
+            DrawPanel(new Rect(24f, 178f, 263f, 102f));
+            GUI.Label(new Rect(42f, 184f, 225f, 25f), Text("找回接触", "Contact recovery"), status);
+            float stopping = exercise.StoppingDistance;
+            GUI.Label(new Rect(42f, 211f, 225f, 21f),
+                Text($"现在停车约滑行 {stopping:0.00} 米", $"Coast to stop: {stopping:0.00} m"), label);
+
+            if (Observation.RecoverySeconds is float recoveredIn)
+            {
+                GUI.Label(new Rect(42f, 232f, 225f, 21f),
+                    Text($"重获用时 {recoveredIn:0.0} 秒", $"Recovery time: {recoveredIn:0.0} s"), label);
+                GUI.Label(new Rect(42f, 253f, 225f, 21f),
+                    Text($"重获时停车约滑行 {RecoveryStoppingDistance:0.00} 米",
+                        $"Coast at recovery: {RecoveryStoppingDistance:0.00} m"), label);
+            }
+            else if (Observation.LostAt is float lostAt)
+            {
+                float elapsed = exercise.ElapsedSeconds - lostAt;
+                GUI.Label(new Rect(42f, 232f, 225f, 21f),
+                    Text($"找回计时 {elapsed:0.0} 秒", $"Searching: {elapsed:0.0} s"), label);
+            }
+            else
+                GUI.Label(new Rect(42f, 232f, 225f, 21f),
+                    Text("取到首份报告后，等一次失联", "Get a report, then lose contact"), label);
+        }
+
         private void DrawStatus()
         {
             DrawPanel(new Rect(24f, 22f, 310f, 142f));
             GUI.Label(new Rect(42f, 29f, 278f, 38f),
                 Outside ? Text("舱外观察", "Outside view") : Text("舱内驾驶台", "Cabin helm"), heading);
-            string state = exercise.Arrived
-                ? Text("训练完成 · 已停车", "Training complete · Stopped")
-                : exercise.Command switch
-                {
-                    DriveCommand.Forward => Text("正在航行", "Under way"),
-                    DriveCommand.Reverse => Text("正在倒车", "Reversing"),
-                    _ => Text("已停止", "Stopped")
-                };
+            float speed = exercise.Speed;
+            string state;
             if (IsPaused)
                 state = Text("已暂停", "Paused");
+            else if (exercise.Arrived)
+                state = Text("训练完成 · 已停车", "Training complete · Stopped");
+            else if (!exercise.Moving)
+                state = Text("已停止", "Stopped");
+            else if (exercise.Order == TelegraphOrder.Stop)
+                state = Text("正在滑行减速", "Coasting to a stop");
+            else if (speed * exercise.OrderedSpeed < 0f)
+                state = Text("减速后换向", "Slowing before reversing");
+            else
+                state = speed > 0f ? Text("正在前进", "Moving ahead") : Text("正在倒车", "Moving astern");
             status.normal.textColor = !IsPaused && (exercise.Arrived || exercise.Moving) ? Accent : Gold;
-            GUI.Label(new Rect(42f, 76f, 278f, 28f), state, status);
-            float displayedSpeed = IsPaused ? 0f : exercise.Speed;
-            string reading = Text($"航速 {displayedSpeed:0.0} 米/秒", $"Speed {displayedSpeed:0.0} m/s");
+            GUI.Label(new Rect(42f, 69f, 278f, 28f), state, status);
+            string order = TelegraphLabel(exercise.Order);
+            GUI.Label(new Rect(42f, 99f, 278f, 21f), Text($"车钟 {order}", $"Telegraph {order}"), label);
+
+            float magnitude = Mathf.Abs(speed);
+            string reading = speed switch
+            {
+                > 0f => Text($"实际航速 向前 {magnitude:0.0} 米/秒", $"Actual speed {magnitude:0.0} m/s ahead"),
+                < 0f => Text($"实际航速 向后 {magnitude:0.0} 米/秒", $"Actual speed {magnitude:0.0} m/s astern"),
+                _ => Text("实际航速 0.0 米/秒", "Actual speed 0.0 m/s")
+            };
             if (Outside)
-                reading += Text($"  ·  距圈 {exercise.DistanceToRing:0.0} 米", $"  ·  Ring {exercise.DistanceToRing:0.0} m");
-            GUI.Label(new Rect(42f, 115f, 278f, 26f), reading, label);
+                reading = Text($"航速 {speed:+0.0;-0.0;0.0} 米/秒 · 距圈 {exercise.DistanceToRing:0.0} 米",
+                    $"Speed {speed:+0.0;-0.0;0.0} m/s · Ring {exercise.DistanceToRing:0.0} m");
+            GUI.Label(new Rect(42f, 119f, 278f, 21f), reading, label);
             int elapsed = Mathf.FloorToInt(exercise.ElapsedSeconds);
             string time = $"{elapsed / 60:00}:{elapsed % 60:00}";
-            GUI.Label(new Rect(42f, 137f, 278f, 23f),
+            GUI.Label(new Rect(42f, 139f, 278f, 21f),
                 Text($"训练用时 {time}", $"Training time {time}"), label);
         }
 
@@ -517,20 +577,39 @@ namespace BlueTheater.SubmarineTraining
 
             bool wasEnabled = GUI.enabled;
             GUI.enabled = wasEnabled && !IsPaused && !exercise.Arrived;
-            GUI.Button(HelmButton(width, height, 0), Text("左转", "Turn left"), steeringButton);
-            GUI.Button(HelmButton(width, height, 1), Text("右转", "Turn right"), steeringButton);
-            if (GUI.Button(HelmButton(width, height, 2), Text("前进", "Forward"), forwardButton))
-                exercise.SetDrive(DriveCommand.Forward);
-            if (GUI.Button(HelmButton(width, height, 3), Text("停止", "Stop"), stopButton))
-                exercise.SetDrive(DriveCommand.Stop);
+            GUI.Button(SteeringButton(width, height, 0), Text("左转", "Turn left"), steeringButton);
+            GUI.Button(SteeringButton(width, height, 1), Text("右转", "Turn right"), steeringButton);
+            for (int i = (int)TelegraphOrder.Reverse; i <= (int)TelegraphOrder.Full; ++i)
+            {
+                var order = (TelegraphOrder)i;
+                GUIStyle style = order == exercise.Order ? selectedGearButton
+                    : order == TelegraphOrder.Stop ? stopButton : gearButton;
+                var button = new Rect(left + 287f + (i - (int)TelegraphOrder.Reverse) * 78f,
+                    height - 155f, 70f, 63f);
+                if (GUI.Button(button, TelegraphLabel(order), style))
+                    exercise.SetTelegraphOrder(order);
+            }
             GUI.enabled = wasEnabled;
+        }
+
+        private string TelegraphLabel(TelegraphOrder order)
+        {
+            return order switch
+            {
+                TelegraphOrder.Reverse => Text("倒车", "Reverse"),
+                TelegraphOrder.Stop => Text("停车", "Stop"),
+                TelegraphOrder.Slow => Text("慢进", "Slow"),
+                TelegraphOrder.Cruise => Text("巡航", "Cruise"),
+                TelegraphOrder.Full => Text("全速", "Full"),
+                _ => string.Empty
+            };
         }
 
         private static float InterfaceScale => Mathf.Min(Screen.width / 1080f, Screen.height / 690f);
 
-        private static Rect HelmButton(float width, float height, int index)
+        private static Rect SteeringButton(float width, float height, int index)
         {
-            return new Rect((width - 694f) / 2f + 18f + index * 168f, height - 155f, 154f, 63f);
+            return new Rect((width - 694f) / 2f + 18f + index * 130f, height - 155f, 122f, 63f);
         }
 
         private string Text(string zh, string en)
@@ -565,6 +644,9 @@ namespace BlueTheater.SubmarineTraining
             steeringButton = MakeButton(buttonTextures[0], buttonTextures[1]);
             forwardButton = MakeButton(buttonTextures[2], buttonTextures[3]);
             stopButton = MakeButton(buttonTextures[4], buttonTextures[5]);
+            gearButton = new GUIStyle(steeringButton) { fontSize = 17 };
+            selectedGearButton = new GUIStyle(forwardButton) { fontSize = 17 };
+            stopButton.fontSize = 17;
             depthButton = MakeButton(buttonTextures[2], buttonTextures[3]);
             depthButton.fontSize = 20;
         }
